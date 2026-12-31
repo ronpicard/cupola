@@ -9,3 +9,5 @@ export const OUTER_Z = -0.1
 export const ROUND_WINDOW = 0.47
 export const OPENING = ROUND_WINDOW - 0.02
 export const OPENING_Z = INNER_Z - 0.115
+/** The glass of the round window, which the viewer's screen becomes once they are there. */
+export const PANE_Z = INNER_Z - 0.06

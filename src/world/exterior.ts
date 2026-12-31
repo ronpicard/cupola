@@ -1,7 +1,13 @@
-/** What floats outside the glass: solar wings, a docked capsule, the robotic arm and a spacewalker. */
+/**
+ * What is outside the glass. The station wraps most of the way round, so there is something to find
+ * from every angle: solar wings along the truss to the left, modules and a porch for the robotic arm
+ * to the right, a cargo ship arriving overhead and a small satellite below.
+ */
 
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { ASTRONAUT_HEIGHT, createAstronaut, type Astronaut } from './astronaut.ts'
+import { PANE_Z } from './cabin.ts'
 import { blanketTexture, solarTexture } from './textures.ts'
 
 export type Exterior = {
@@ -13,8 +19,19 @@ export type Exterior = {
   dispose(): void
 }
 
+/**
+ * The parts below are laid out small and then grown about the window, which leaves the picture from
+ * there alone but puts everything as far away as its size says. On a laptop or desktop screen that
+ * makes the spacewalker about as tall as the person looking at them.
+ */
+const LIFE_SIZE = 2.2
+/** How fast the work lights dim with distance. */
+const LIGHT_FADE = 1.7
+
 export function createExterior(): Exterior {
   const group = new THREE.Group()
+  group.scale.setScalar(LIFE_SIZE)
+  group.position.z = PANE_Z * (1 - LIFE_SIZE)
   const disposables: { dispose(): void }[] = []
   const keep = <T extends { dispose(): void }>(item: T): T => {
     disposables.push(item)
@@ -27,7 +44,10 @@ export function createExterior(): Exterior {
   const grey = keep(new THREE.MeshStandardMaterial({ color: 0x7c7f85, roughness: 0.42, metalness: 0.8 }))
   const dark = keep(new THREE.MeshStandardMaterial({ color: 0x1a1b1f, roughness: 0.6, metalness: 0.3 }))
   const gold = keep(new THREE.MeshStandardMaterial({ color: 0xc08a3a, roughness: 0.38, metalness: 0.85 }))
+  const foil = keep(new THREE.MeshStandardMaterial({ color: 0xd09a48, roughness: 0.34, metalness: 0.85, bumpMap: blanket, bumpScale: 5 }))
   const panel = keep(new THREE.MeshStandardMaterial({ map: cells, roughness: 0.32, metalness: 0.35, side: THREE.DoubleSide }))
+  /** Cabin light behind the station's own windows. */
+  const lit = keep(new THREE.MeshStandardMaterial({ color: 0x15120e, emissive: 0xffc890, roughness: 0.3 }))
 
   const add = (geometry: THREE.BufferGeometry, material: THREE.Material, parent: THREE.Object3D) => {
     const mesh = new THREE.Mesh(keep(geometry), material)
@@ -47,18 +67,18 @@ export function createExterior(): Exterior {
   }
   const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
 
-  // --- Truss with two pairs of solar wings, far off to the left -------------------------------
+  // --- The truss: from far behind the modules, past the viewer's left shoulder ------------------
   const wings: THREE.Group[] = []
   {
     const truss = new THREE.Group()
-    truss.position.set(-9.5, 5.4, -23)
+    truss.position.set(-9.5, 6.3, -23)
     truss.rotation.set(0.12, 0.5, -0.1)
     group.add(truss)
-    const half = 9
+    const [from, to] = [-27, 21]
     const corner = 0.55
     const struts: [THREE.Vector3, THREE.Vector3][] = []
-    for (const [y, z] of [[corner, corner], [corner, -corner], [-corner, corner], [-corner, -corner]] as const) struts.push([v(-half, y, z), v(half, y, z)])
-    for (let x = -half; x < half; x += 1.5) {
+    for (const [y, z] of [[corner, corner], [corner, -corner], [-corner, corner], [-corner, -corner]] as const) struts.push([v(from, y, z), v(to, y, z)])
+    for (let x = from; x < to; x += 1.5) {
       for (const s of [corner, -corner]) {
         struts.push([v(x, -corner, s), v(x + 1.5, corner, s)], [v(x, s, -corner), v(x + 1.5, s, corner)], [v(x, -corner, s), v(x, corner, s)], [v(x, s, -corner), v(x, s, corner)])
       }
@@ -75,37 +95,50 @@ export function createExterior(): Exterior {
     })
     truss.add(mesh)
 
-    const sheet = new THREE.PlaneGeometry(2.3, 10.5, 1, 1)
-    const sheetUv = sheet.getAttribute('uv')
-    for (let i = 0; i < sheetUv.count; i++) sheetUv.setY(i, sheetUv.getY(i) * 1.2)
-    keep(sheet)
-    for (const x of [-7.6, -2.4, 6.8]) {
+    // Every wing is the same, so its parts are joined by material and shared.
+    const sheets: THREE.BufferGeometry[] = []
+    const golden: THREE.BufferGeometry[] = []
+    const painted: THREE.BufferGeometry[] = []
+    for (const up of [1, -1]) {
+      for (const side of [1, -1]) {
+        const sheet = new THREE.PlaneGeometry(2.3, 10.5)
+        const uv = sheet.getAttribute('uv')
+        for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * 1.2)
+        sheets.push(sheet.translate(side * 1.42, up * 6.6, 0))
+        golden.push(new THREE.BoxGeometry(2.4, 0.14, 0.1).translate(side * 1.42, up * 11.9, 0))
+        painted.push(new THREE.BoxGeometry(2.4, 0.22, 0.2).translate(side * 1.42, up * 1.3, 0))
+      }
+      golden.push(new THREE.CylinderGeometry(0.11, 0.11, 11.5, 8).translate(0, up * 6.25, 0))
+    }
+    const parts = ([[sheets, panel], [golden, gold], [painted, plain]] as const).map(([pieces, material]) => {
+      const joined = keep(mergeGeometries(pieces))
+      for (const piece of pieces) piece.dispose()
+      return [joined, material] as const
+    })
+    for (const x of [-21.5, -16, -7.6, -2.4, 6.8]) {
       const wing = new THREE.Group()
       wing.position.x = x
       truss.add(wing)
       wings.push(wing)
-      for (const up of [1, -1]) {
-        for (const side of [1, -1]) {
-          const blanketMesh = new THREE.Mesh(sheet, panel)
-          blanketMesh.position.set(side * 1.42, up * 6.6, 0)
-          wing.add(blanketMesh)
-          const bar = add(new THREE.BoxGeometry(2.4, 0.14, 0.1), gold, wing)
-          bar.position.set(side * 1.42, up * 11.9, 0)
-          const base = add(new THREE.BoxGeometry(2.4, 0.22, 0.2), plain, wing)
-          base.position.set(side * 1.42, up * 1.3, 0)
-        }
-        tube(v(0, up * 0.5, 0), v(0, up * 12, 0), 0.11, gold, wing, 8)
-      }
+      for (const [geometry, material] of parts) wing.add(new THREE.Mesh(geometry, material))
     }
-    // Two white radiators stand edge-on between the wings.
-    for (const x of [-5, 2.2]) {
+    // The far end meets the rest of the station in a small hub.
+    const hub = add(new THREE.CylinderGeometry(1.1, 1.1, 3.4, 40), white, truss)
+    hub.position.x = to + 0.9
+    for (const y of [-1.7, 0, 1.7]) {
+      const band = add(new THREE.TorusGeometry(1.12, 0.05, 10, 48), grey, truss)
+      band.position.set(to + 0.9, y, 0)
+      band.rotation.x = Math.PI / 2
+    }
+    // White radiators hang between the wings.
+    for (const x of [-11.8, -5, 2.2]) {
       const radiator = add(new THREE.BoxGeometry(2.6, 5.2, 0.06), plain, truss)
       radiator.position.set(x, -3.2, 0.7)
       radiator.rotation.x = 0.5
     }
   }
 
-  // --- A module overhead with a capsule docked to its end -------------------------------------
+  // --- Modules: one overhead with a capsule on its end, meeting two more at a node -------------
   {
     const module = new THREE.Group()
     module.position.set(4.7, 3.15, -8.2)
@@ -139,6 +172,113 @@ export function createExterior(): Exterior {
     dish.position.set(3.2, 1.2, 2.0)
     dish.rotation.set(2.2, 0.3, 0.4)
     ;(dish.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide
+
+    /** A pressurised module between two points, banded at each end and along its length. */
+    const hull = (a: THREE.Vector3, b: THREE.Vector3, radius: number, bands: number) => {
+      const along = b.clone().sub(a).normalize()
+      tube(a, b, radius, white, module, 48)
+      for (let i = 0; i <= bands; i++) {
+        const band = add(new THREE.TorusGeometry(radius + 0.01, 0.045, 10, 60), grey, module)
+        band.position.copy(a).lerp(b, 0.008 + (i / bands) * 0.984)
+        band.quaternion.setFromUnitVectors(v(0, 0, 1), along)
+      }
+    }
+    const node = v(7.7, 0, 0)
+    hull(v(6.25, 0, 0), v(9.2, 0, 0), 1.42, 2)
+    tube(v(5.95, 0, 0), v(6.25, 0, 0), 0.95, dark, module, 40)
+    // One comes past the viewer on the right, close enough to look in at its windows.
+    tube(node, v(7.7, 0, 1.75), 0.95, dark, module, 40)
+    hull(v(7.7, 0, 1.75), v(7.7, 0, 9.2), 1.42, 4)
+    tube(v(7.7, 0, 9.2), v(7.7, 0, 9.6), 0.8, grey, module, 40)
+    for (const z of [2.75, 4.6, 6.5, 8.3]) {
+      for (const a of [Math.PI + 0.55, Math.PI - 0.35]) {
+        const out = v(Math.cos(a), Math.sin(a), 0)
+        const pane = add(new THREE.CircleGeometry(0.24, 36), lit, module)
+        const rim = add(new THREE.TorusGeometry(0.27, 0.05, 10, 40), grey, module)
+        for (const part of [pane, rim]) {
+          part.position.set(7.7, 0, z).addScaledVector(out, 1.44)
+          part.quaternion.setFromUnitVectors(v(0, 0, 1), out)
+        }
+      }
+      const a = Math.PI + 0.1
+      tube(v(7.7 + Math.cos(a) * 1.53, Math.sin(a) * 1.53, z - 0.55), v(7.7 + Math.cos(a) * 1.53, Math.sin(a) * 1.53, z + 0.55), 0.024, gold, module, 8)
+    }
+    // The other hangs down to hold the arm's porch.
+    tube(node, v(7.7, -1.75, 0), 0.95, dark, module, 40)
+    hull(v(7.7, -1.75, 0), v(7.7, -8.6, 0), 1.35, 3)
+    tube(v(7.7, -8.6, 0), v(7.7, -8.95, 0), 0.8, grey, module, 40)
+  }
+
+  // --- The porch: an open shelf of experiments that the arm stands on ---------------------------
+  {
+    const porch = new THREE.Group()
+    porch.position.set(9.1, -4.35, -10.5)
+    porch.rotation.set(0.05, 0.12, 0.05)
+    group.add(porch)
+    add(new THREE.BoxGeometry(6.6, 0.55, 2.7), white, porch)
+    for (const z of [-1.36, 1.36]) {
+      const rail = add(new THREE.BoxGeometry(6.7, 0.12, 0.05), gold, porch)
+      rail.position.set(0, 0.2, z)
+    }
+    for (const [x, z, w, h, d, material] of [
+      [-0.9, -0.5, 1.0, 1.0, 1.1, foil],
+      [0.55, 0.45, 1.2, 0.75, 1.0, white],
+      [0.5, -0.75, 0.8, 1.3, 0.7, dark],
+      [2.1, -0.2, 1.1, 1.1, 1.6, white],
+    ] as const) {
+      const box = add(new THREE.BoxGeometry(w, h, d), material, porch)
+      box.position.set(x, 0.275 + h / 2, z)
+    }
+    const mast = tube(v(0.5, 1.5, -0.75), v(0.5, 2.6, -0.75), 0.03, grey, porch, 8)
+    mast.castShadow = false
+    const horn = add(new THREE.ConeGeometry(0.2, 0.3, 24, 1, true), dark, porch)
+    horn.position.set(0.5, 2.7, -0.75)
+    horn.rotation.z = 2.4
+  }
+
+  // --- A cargo ship arriving overhead, with its two round solar arrays spread -------------------
+  const cargo = new THREE.Group()
+  const cargoAt = v(-3.4, 8.3, -9.6)
+  {
+    group.add(cargo)
+    tube(v(0, 0, 0), v(2.5, 0, 0), 0.82, white, cargo, 48)
+    tube(v(-0.95, 0, 0), v(0, 0, 0), 0.74, gold, cargo, 40)
+    tube(v(-1.0, 0, 0), v(-0.95, 0, 0), 0.6, dark, cargo, 40)
+    tube(v(2.5, 0, 0), v(2.72, 0, 0), 0.5, grey, cargo, 40)
+    for (const x of [0, 1.25, 2.5]) {
+      const band = add(new THREE.TorusGeometry(0.825, 0.03, 10, 60), grey, cargo)
+      band.position.x = x
+      band.rotation.y = Math.PI / 2
+    }
+    const nozzle = add(new THREE.CylinderGeometry(0.12, 0.3, 0.45, 28, 1, true), dark, cargo)
+    nozzle.rotation.z = -Math.PI / 2
+    nozzle.position.x = -1.2
+    ;(nozzle.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide
+    for (const side of [1, -1]) {
+      tube(v(-0.5, 0, side * 0.7), v(-0.5, 0, side * 1.15), 0.04, gold, cargo, 8)
+      const fan = add(new THREE.CircleGeometry(1.15, 10), panel, cargo)
+      fan.position.set(-0.5, 0, side * 2.3)
+      fan.rotation.set(Math.PI / 2 - 0.35, 0, 0)
+      const hoop = add(new THREE.TorusGeometry(1.15, 0.025, 6, 10), gold, cargo)
+      hoop.position.copy(fan.position)
+      hoop.rotation.copy(fan.rotation)
+    }
+  }
+
+  // --- A small satellite tumbling along below ---------------------------------------------------
+  const satellite = new THREE.Group()
+  {
+    satellite.position.set(-4.4, -6.4, -8.6)
+    group.add(satellite)
+    add(new THREE.BoxGeometry(0.36, 0.56, 0.36), gold, satellite)
+    for (const side of [1, -1]) {
+      const sheet = new THREE.PlaneGeometry(1.0, 0.46)
+      const uv = sheet.getAttribute('uv')
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 0.5, uv.getY(i) * 0.12)
+      add(sheet, panel, satellite).position.x = side * 0.7
+    }
+    tube(v(0, 0.28, 0), v(0.1, 0.85, 0), 0.012, plain, satellite, 6)
+    tube(v(0, -0.28, 0), v(-0.1, -0.85, 0), 0.012, plain, satellite, 6)
   }
 
   // --- The robotic arm, reaching in from the right to hold the spacewalker's foot plate --------
@@ -146,11 +286,11 @@ export function createExterior(): Exterior {
   let astronaut: Astronaut | null = null
   const arm = new THREE.Group()
   group.add(arm)
-  const hand = v(0.42, -1.36, -6.9)
+  const hand = v(0.42, -1.22, -6.9)
   {
     const shoulder = v(6.2, -3.6, -9.8)
     const elbow = v(3.9, 0.05, -8.2)
-    const wrist = v(1.08, -1.62, -7.05)
+    const wrist = v(1.08, -1.48, -7.05)
     for (const [a, b] of [[shoulder, elbow], [elbow, wrist]] as const) {
       const direction = b.clone().sub(a).normalize()
       tube(a, b, 0.15, white, arm, 28)
@@ -173,10 +313,13 @@ export function createExterior(): Exterior {
   }
   crew.position.copy(hand).add(v(-0.1, 0.14 + ASTRONAUT_HEIGHT / 2, 0))
   group.add(crew)
-  // A work light on the arm, so the spacewalker does not vanish at night.
-  const work = new THREE.PointLight(0xfff0dc, 0, 5, 1.7)
-  work.position.copy(hand).add(v(-0.9, 1.7, 1.5))
-  group.add(work)
+  // Work lights on the arm and over the porch, so neither the spacewalker nor the station vanishes at night.
+  const lights = ([[hand.clone().add(v(-0.9, 1.7, 1.5)), 5, 5.5], [v(7.4, -0.6, -7.6), 12, 7]] as const).map(([position, reach, power]) => {
+    const light = new THREE.PointLight(0xfff0dc, 0, reach * LIFE_SIZE, LIGHT_FADE)
+    light.position.copy(position)
+    group.add(light)
+    return { light, power: power * Math.pow(LIFE_SIZE, LIGHT_FADE) }
+  })
 
   return {
     group,
@@ -185,12 +328,16 @@ export function createExterior(): Exterior {
       crew.add(astronaut.model)
     },
     update(time, sun, daylight) {
-      work.intensity = 5.5 * (1 - daylight)
+      for (const { light, power } of lights) light.intensity = power * (1 - daylight)
+      lit.emissiveIntensity = 1.5 - daylight * 1.1
       const t = time
       astronaut?.update(time)
       // Everything outside drifts by a hair, so the view is never frozen.
       crew.rotation.set(Math.sin(t * 0.21) * 0.035, -0.55 + Math.sin(t * 0.13) * 0.07, Math.sin(t * 0.17) * 0.03)
       arm.rotation.y = Math.sin(t * 0.08) * 0.0035
+      cargo.position.set(cargoAt.x + Math.sin(t * 0.05) * 0.3, cargoAt.y + Math.sin(t * 0.07) * 0.12, cargoAt.z)
+      cargo.rotation.set(0.5 + Math.sin(t * 0.06) * 0.03, 0.75, 0.12 + Math.sin(t * 0.09) * 0.02)
+      satellite.rotation.set(t * 0.05 + 0.4, t * 0.09 + 0.6, 0.5)
       // Solar wings turn about their masts to follow the sun, as far as they can.
       const toSun = Math.atan2(sun.x, sun.z) - 0.5
       for (const wing of wings) wing.rotation.y = Math.max(-0.95, Math.min(0.95, Math.atan(Math.tan(toSun)))) * 0.8 + 0.25

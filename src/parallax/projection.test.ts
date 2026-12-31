@@ -41,7 +41,11 @@ test('landscape screens share a height and phones widen to fit the round window'
 })
 
 test('pixel size guesses stay in the range of real devices', () => {
-  assert.ok(cmPerCssPixel({ width: 1512, height: 860 }, false) * 1512 > 28)
-  assert.ok(cmPerCssPixel({ width: 393, height: 852 }, true) * 393 < 7.5)
-  assert.ok(cmPerCssPixel({ width: 1024, height: 1366 }, true) > cmPerCssPixel({ width: 393, height: 852 }, true))
+  const on = (width: number, height: number, touch: boolean, density: number) => cmPerCssPixel({ width, height }, touch, { width, density }) * width
+  // MacBook screens are 30.2 and 34.5 cm wide, and a 27 inch monitor 59.7.
+  close(on(1512, 860, false, 2), 30.2, 0.2)
+  close(on(1728, 1000, false, 2), 34.5, 0.2)
+  close(on(2560, 1300, false, 2), 59.7, 6)
+  assert.ok(on(393, 852, true, 3) < 7.5)
+  assert.ok(on(1024, 1366, true, 2) / 1024 > on(393, 852, true, 3) / 393)
 })

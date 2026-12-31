@@ -46,7 +46,8 @@ export function projectToScreen(point: Vec3, eye: Vec3): { x: number; y: number 
  * Rough physical width of one CSS pixel. Browsers do not expose the real screen size, but phones,
  * tablets and desktop screens each cluster tightly enough for head movement to feel life-size.
  */
-export function cmPerCssPixel(viewport: Size, touch: boolean): number {
-  if (!touch) return 0.0215
+export function cmPerCssPixel(viewport: Size, touch: boolean, display: { width: number; density: number }): number {
+  // A dense screen this narrow is a laptop, and those agree closely. Anything else is a guess.
+  if (!touch) return display.density >= 2 && display.width <= 1800 ? 0.02 : 0.0215
   return Math.min(viewport.width, viewport.height) < 600 ? 0.0165 : 0.0192
 }

@@ -9,7 +9,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 
-import { screenInWorld, windowFrustum, type Size, type Vec3 } from '../parallax/projection.ts'
+import { NEUTRAL_DISTANCE, screenInWorld, windowFrustum, type Size, type Vec3 } from '../parallax/projection.ts'
+import { OPENING, PANE_Z } from './cabin.ts'
 import { createCupola } from './cupola.ts'
 import { createEarth } from './earth.ts'
 import { createExterior } from './exterior.ts'
@@ -25,7 +26,7 @@ import { outlookFrom, type Outlook, type Stance } from './viewpoint.ts'
 THREE.ShaderChunk.opaque_fragment = `outgoingLight = min(outgoingLight, vec3(2.6));\n${THREE.ShaderChunk.opaque_fragment}`
 
 const NEAR = 0.04
-const FAR = 90
+const FAR = 200
 const MAX_FRAME_SECONDS = 1 / 15
 /** Something held stays at least this far in front of the viewer. */
 const REACH = 0.3
@@ -39,7 +40,7 @@ export type EngineOptions = {
   /** Index into QUALITY, or null to choose and adapt. */
   quality: number | null
   touch: boolean
-  /** Where the viewer is and which way they face, for the frame at `now`. */
+  /** Where the viewer is, for the frame at `now`. */
   stance(now: number, dt: number, screen: Size): Readonly<Stance>
   onReport(report: EngineReport): void
   onBump(strength: number): void
@@ -106,7 +107,7 @@ export class Engine {
   private readonly watch = new FrameWatch()
   private viewport: Size = { width: 1, height: 1 }
   private screen: Size = { width: 2, height: 1.2 }
-  private outlook: Outlook = { eye: { x: 0, y: 0, z: 1 }, glass: { x: 0, y: 0, z: 0 } }
+  private outlook: Outlook = { eye: { x: 0, y: 0, z: 1 }, glass: { x: 0, y: 0, z: 0 }, pane: { width: 2, height: 1.2 } }
   private exposure = 1
   private lapValue: number
   private lapTarget: number | null = null
@@ -374,8 +375,10 @@ export class Engine {
   /** The heart of it: put the camera at the viewer's eye and skew the view through the glass. */
   private aim(stance: Readonly<Stance>): void {
     this.outlook = outlookFrom(stance, this.screen)
-    const { eye, glass } = this.outlook
-    const f = windowFrustum({ x: eye.x - glass.x, y: eye.y - glass.y, z: eye.z - glass.z }, this.screen, NEAR)
+    const { eye: start, glass: at, pane: seen } = outlookFrom({ eye: { x: 0, y: 0, z: NEUTRAL_DISTANCE }, arrived: 1 }, this.screen)
+    this.floaters.follow(stance.arrived, { pane: seen, z: at.z, distance: start.z - at.z })
+    const { eye, glass, pane } = this.outlook
+    const f = windowFrustum({ x: eye.x - glass.x, y: eye.y - glass.y, z: eye.z - glass.z }, pane, NEAR)
     this.camera.position.set(eye.x, eye.y, eye.z)
     this.camera.projectionMatrix.makePerspective(f.left, f.right, f.top, f.bottom, NEAR, FAR)
     this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert()
@@ -406,10 +409,10 @@ export class Engine {
   }
 
   private readonly room: Room = {
-    minZ: -0.9,
+    minZ: PANE_Z + 0.02,
     maxZ: 0.82,
     radiusAt: (z) => {
-      if (z < -0.08) return 0.5 + (z + 0.95) * 0.7
+      if (z < -0.08) return Math.max(0.5 + (z + 0.95) * 0.7, OPENING)
       // In front of the glass, stay inside the cone the viewer can see.
       const reach = Math.min(this.screen.width, this.screen.height * 1.25) / 2
       return Math.max(reach * (1 - Math.max(z, 0) / 1.45) * 0.94, 0.1)
@@ -429,9 +432,9 @@ export class Engine {
   private aimRay(event: { clientX: number; clientY: number }): void {
     const rect = this.canvas.getBoundingClientRect()
     // A point on the glass is the same point in the world, so the ray is simply eye to finger.
-    const x = ((event.clientX - rect.left) / rect.width - 0.5) * this.screen.width
-    const y = (0.5 - (event.clientY - rect.top) / rect.height) * this.screen.height
-    const { glass } = this.outlook
+    const { glass, pane } = this.outlook
+    const x = ((event.clientX - rect.left) / rect.width - 0.5) * pane.width
+    const y = (0.5 - (event.clientY - rect.top) / rect.height) * pane.height
     const direction = new THREE.Vector3(glass.x + x, glass.y + y, glass.z).sub(this.camera.position).normalize()
     this.raycaster.set(this.camera.position, direction)
     this.raycaster.near = 0

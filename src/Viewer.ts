@@ -34,6 +34,9 @@ export type ViewerState = {
 
 type OrientationEventType = typeof DeviceOrientationEvent & { requestPermission?: () => Promise<PermissionState> }
 
+/** How long the viewer takes to float from the cabin up to the window. */
+const ARRIVE_SECONDS = 3.2
+
 const smooth = (t: number) => t * t * (3 - 2 * t)
 
 export class Viewer {
@@ -51,13 +54,14 @@ export class Viewer {
   private readonly head = new HeadView()
   private readonly pointer = new PointerView()
   private readonly eye: Vec3 = { x: 0, y: 0, z: 1 }
-  private readonly turn = { x: 0, y: 0 }
   private engine: Engine | null = null
   private tracker: FaceTracker | null = null
   private settings: Settings
   /** 0 follows the pointer, 1 the head. It glides between them. */
   private follow = 0
   private sway = 1
+  /** 0 is back in the cabin, 1 at the window. */
+  private arrival = 0
   private wakeLock: WakeLockSentinel | null = null
   private disposed = false
 
@@ -129,11 +133,14 @@ export class Viewer {
   // --- Where the eye is ------------------------------------------------------------------------
 
   private stanceAt(now: number, dt: number, screen: Size): Stance {
-    const { eye, turn } = this
-    if (this.options.eye) return { eye: this.options.eye, turn }
+    const { eye } = this
+    if (this.calm.matches) this.arrival = 1
+    else if (this.state.mode !== null) this.arrival = Math.min(1, this.arrival + dt / ARRIVE_SECONDS)
+    if (this.options.eye) return { eye: this.options.eye, arrived: smooth(this.arrival) }
     const { strength } = this.settings
     const viewport = { width: this.canvas.clientWidth, height: this.canvas.clientHeight }
-    const screenHeightCm = Math.max(4, viewport.height * cmPerCssPixel(viewport, this.touch))
+    const display = { width: window.screen.width, density: window.devicePixelRatio }
+    const screenHeightCm = Math.max(4, viewport.height * cmPerCssPixel(viewport, this.touch, display))
 
     // Drift a little until the visitor takes over, and again while waiting to see a face.
     const idle = !this.calm.matches && (this.state.mode === null || (this.state.camera !== null && this.state.head === 'searching'))
@@ -149,10 +156,7 @@ export class Viewer {
     eye.x = byHand.x + (byHead.x - byHand.x) * mix
     eye.y = byHand.y + (byHead.y - byHand.y) * mix
     eye.z = byHand.z + (byHead.z - byHand.z) * mix
-    // Only the camera can tell which way the viewer faces.
-    turn.x = this.head.turn.x * mix
-    turn.y = this.head.turn.y * mix
-    return { eye, turn }
+    return { eye, arrived: smooth(this.arrival) }
   }
 
   // --- Ways to look around ---------------------------------------------------------------------
@@ -165,7 +169,7 @@ export class Viewer {
     const tracker = new FaceTracker(this.video, {
       onStage: (camera) => this.tracker === tracker && this.set({ camera }),
       onEyes: (eyes, time) => {
-        this.head.sample(eyes?.position ?? null, time, eyes?.turn)
+        this.head.sample(eyes?.position ?? null, time)
         this.onEyes?.(eyes)
       },
       onEnded: (problem) => this.closeCamera(problem),

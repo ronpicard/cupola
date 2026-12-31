@@ -1,10 +1,10 @@
 /**
  * Follows the viewer's head and answers for the renderer: where is the eye right now, in world units
- * in front of the glass, and how far is the head turned? Camera samples arrive 30 times a second or so and slightly
- * late; frames are drawn up to 120 times a second. This class bridges the two.
+ * in front of the glass? Camera samples arrive 30 times a second or so and slightly late; frames are
+ * drawn up to 120 times a second. This class bridges the two.
  */
 
-import type { EyePosition, HeadTurn } from './eyes.ts'
+import type { EyePosition } from './eyes.ts'
 import { Glide, Hold, Track } from './motion.ts'
 import { NEUTRAL_DISTANCE, type Size, type Vec3 } from './projection.ts'
 
@@ -28,13 +28,6 @@ const FOLLOW_RATE_DISTANCE = 28
 const DISTANCE_SLACK = 0.45
 /** Coming home after losing the face is slow and calm. */
 const HOME_RATE = 2.4
-const TURN_RATE = 16
-
-/** Turns this small, in radians, are a glance around the screen or noise, and move nothing. */
-const TURN_IGNORED = { x: 0.09, y: 0.14 }
-const TURN_LIMIT = 0.6
-/** The eyes sit about this far in front of the neck, in centimetres, so turning swings them aside. */
-const EYES_FROM_NECK = 9
 
 const MIN_DISTANCE = 0.5
 const MAX_DISTANCE = 3.2
@@ -61,32 +54,21 @@ export function softLimit(value: number, limit: number): number {
   return Math.sign(value) * (knee + room * (1 - Math.exp(-(size - knee) / room)))
 }
 
-/** Lets a turn through once it is clearly more than `ignored`, without a step where it begins. */
-function clearTurn(angle: number, ignored: number): number {
-  return softLimit(angle - ignored * Math.tanh(angle / ignored), TURN_LIMIT)
-}
-
 export const NEUTRAL_EYE: Readonly<Vec3> = { x: 0, y: 0, z: NEUTRAL_DISTANCE }
 
 export class HeadView {
   status: HeadStatus = 'searching'
-  /** How far the head is turned from its middle, in radians, as of the last `eyeAt`. */
-  readonly turn: HeadTurn = { x: 0, y: 0 }
   private readonly tx = new Track({ rest: 3, gain: 8, most: 55, floor: 1 })
   private readonly ty = new Track({ rest: 3, gain: 8, most: 55, floor: 1 })
   private readonly tz = new Track({ rest: 11, gain: 1, most: 32, floor: 2 })
   private readonly distance = new Hold(DISTANCE_SLACK)
-  private readonly turnX = new Track({ rest: 3, gain: 60, most: 45, floor: 0.12 })
-  private readonly turnY = new Track({ rest: 3, gain: 60, most: 45, floor: 0.12 })
-  private neutral: (EyePosition & { turn: HeadTurn }) | null = null
-  private pending: (EyePosition & { turn: HeadTurn })[] = []
+  private neutral: EyePosition | null = null
+  private pending: EyePosition[] = []
   private pendingSince = 0
   private lastSample = -Infinity
   private readonly eyeX = new Glide(NEUTRAL_EYE.x)
   private readonly eyeY = new Glide(NEUTRAL_EYE.y)
   private readonly eyeZ = new Glide(NEUTRAL_EYE.z)
-  private readonly glideTurnX = new Glide(0)
-  private readonly glideTurnY = new Glide(0)
 
   /** Forget the middle position. The next moment of steady tracking sets a new one. */
   recenter(): void {
@@ -96,7 +78,7 @@ export class HeadView {
   }
 
   /** Feed one detection. `time` is when the frame was captured, in ms. */
-  sample(position: EyePosition | null, time: number, turn: HeadTurn = { x: 0, y: 0 }): void {
+  sample(position: EyePosition | null, time: number): void {
     if (!position) {
       if (time - this.lastSample > LOST_AFTER_MS && this.status !== 'searching') {
         this.status = this.neutral ? 'lost' : 'searching'
@@ -108,7 +90,7 @@ export class HeadView {
     if (gap <= 0) return
     // A long gap means a new sighting: start clean instead of swooping across the room.
     const fresh = gap > LOST_AFTER_MS
-    if (fresh) for (const track of [this.tx, this.ty, this.tz, this.turnX, this.turnY]) track.reset()
+    if (fresh) for (const track of [this.tx, this.ty, this.tz]) track.reset()
     this.lastSample = time
     const dt = Math.min(gap, 200) / 1000
     this.tx.push(position.x, dt)
@@ -116,22 +98,19 @@ export class HeadView {
     this.tz.push(position.z, dt)
     if (fresh) this.distance.reset(this.tz.value)
     else this.distance.push(this.tz.value, dt)
-    this.turnX.push(turn.x, dt)
-    this.turnY.push(turn.y, dt)
 
     if (this.neutral) {
       this.status = 'tracking'
       return
     }
     if (this.pending.length === 0) this.pendingSince = time
-    this.pending.push({ ...position, turn })
+    this.pending.push({ ...position })
     this.status = 'calibrating'
     if (time - this.pendingSince >= CALIBRATION_MS && this.pending.length >= CALIBRATION_MIN_SAMPLES) {
       this.neutral = {
         x: median(this.pending.map((p) => p.x)),
         y: median(this.pending.map((p) => p.y)),
         z: median(this.pending.map((p) => p.z)),
-        turn: { x: median(this.pending.map((p) => p.turn.x)), y: median(this.pending.map((p) => p.turn.y)) },
       }
       this.pending = []
       this.status = 'tracking'
@@ -146,9 +125,6 @@ export class HeadView {
     const rate = following ? FOLLOW_RATE : HOME_RATE
     // The way home starts with a jump in the goal, which is not movement.
     const speed = (to: number, from: number) => (following && dt > 0 ? (to - from) / dt : 0)
-    const turn = this.turnAt(now, scale.strength)
-    this.turn.x = this.glideTurnX.step(turn.x, 0, following ? TURN_RATE : HOME_RATE, dt)
-    this.turn.y = this.glideTurnY.step(turn.y, 0, following ? TURN_RATE : HOME_RATE, dt)
     return {
       x: this.eyeX.step(goal.x, speed(goal.x, before.x), rate, dt),
       y: this.eyeY.step(goal.y, speed(goal.y, before.y), rate, dt),
@@ -162,30 +138,12 @@ export class HeadView {
     return now - this.lastSample < (close ? RETURN_AFTER_CLOSE_MS : RETURN_AFTER_MS)
   }
 
-  /** How long the head has kept moving since the newest sample, in seconds. */
-  private leadAt(now: number): number {
-    return Math.min(MAX_PREDICTION_MS, Math.max(0, now - this.lastSample)) / 1000
-  }
-
-  /** How far the newest samples say the head is turned at `now`. */
-  private turnAt(now: number, strength: number): HeadTurn {
-    if (!this.neutral || !this.isFollowing(now)) return { x: 0, y: 0 }
-    const lead = this.leadAt(now)
-    return {
-      x: clearTurn((this.turnX.value + this.turnX.velocity * lead - this.neutral.turn.x) * strength, TURN_IGNORED.x),
-      y: clearTurn((this.turnY.value + this.turnY.velocity * lead - this.neutral.turn.y) * strength, TURN_IGNORED.y),
-    }
-  }
-
   /** Where the newest samples say the eye is at `now`. */
   private goalAt(now: number, { screenHeightCm, screen, strength }: HeadViewScale): Vec3 {
     if (!this.neutral || !this.isFollowing(now)) return NEUTRAL_EYE
-    const lead = this.leadAt(now)
-    // Turning swings the eyes towards the side the viewer faces, which on its own would open the
-    // view on the other side. The turn is followed separately, so leave its share out here.
-    const turn = this.turnAt(now, 1)
-    const x = this.tx.value + this.tx.velocity * lead - this.neutral.x - EYES_FROM_NECK * Math.sin(turn.x)
-    const y = this.ty.value + this.ty.velocity * lead - this.neutral.y - EYES_FROM_NECK * Math.sin(turn.y)
+    const lead = Math.min(MAX_PREDICTION_MS, Math.max(0, now - this.lastSample)) / 1000
+    const x = this.tx.value + this.tx.velocity * lead - this.neutral.x
+    const y = this.ty.value + this.ty.velocity * lead - this.neutral.y
     // Distance is not predicted: it is the noisier measurement, and guessing ahead overshoots.
     const worldPerCm = (screen.height / screenHeightCm) * strength
     const distance = NEUTRAL_DISTANCE * Math.pow(Math.max(this.distance.value, 5) / this.neutral.z, strength)

@@ -6,7 +6,7 @@
 
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
-import { INNER, INNER_Z, OUTER, OUTER_Z, ROUND_WINDOW } from './cabin.ts'
+import { INNER, INNER_Z, OUTER, OUTER_Z, PANE_Z, ROUND_WINDOW } from './cabin.ts'
 import { labelTexture, smudgeTexture, wearTexture } from './textures.ts'
 
 const WALL = 0.085
@@ -211,7 +211,7 @@ export function createCupola(): Cupola {
       return [Math.cos(a) * (ROUND_WINDOW + 0.045), Math.sin(a) * (ROUND_WINDOW + 0.045)]
     }), 0.022, front)
     const pane = add(new THREE.CircleGeometry(ROUND_WINDOW, 72), glass, front, false)
-    pane.position.z = -0.06
+    pane.position.z = PANE_Z - INNER_Z
     pane.renderOrder = 200
 
     // Corner hardware between the round window and the hexagon.

@@ -48,17 +48,6 @@ test('tilting or turning the head about the eyes does not read as moving', () =>
   }
 })
 
-test('reads which way the head faces', () => {
-  const facing = (yaw: number, x = 0) => locate(seen(x, 0, 60, { yaw }))!.turn
-  near(facing(0).x, 0, 0.001)
-  near(facing(0).y, 0, 0.001)
-  // Turning towards the image's left is turning to the viewer's right.
-  near(facing(-0.5).x, 0.5, 0.001)
-  near(facing(0.5).x, -0.5, 0.001)
-  // The tracker reports a face off to the side as turned outwards by half its angle.
-  near(facing(-0.5 * Math.atan2(15, 60), 15).x, 0, 0.001)
-})
-
 test('works for portrait phone frames', () => {
   near(locate(seen(2, 4, 35, { w: 480, h: 640 }))!.position.z, 35, 0.01)
 })

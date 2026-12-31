@@ -76,26 +76,6 @@ test('up close, waits much longer for a face the camera has lost', () => {
   assert.ok(Math.abs(home.z - NEUTRAL_DISTANCE) < 0.03, `${home.z}`)
 })
 
-test('follows a turn of the head but not a glance across the screen', () => {
-  const turned = (angle: number, strength = 1) => {
-    const { view, t } = calibrated(0, 0, 60)
-    let eye = { x: 0, y: 0, z: 0 }
-    for (let at = t; at < t + 1500; at += FRAME) {
-      // Turning about the neck carries the eyes sideways too.
-      view.sample({ x: 9 * Math.sin(angle), y: 0, z: 60 }, at, { x: angle, y: 0 })
-      eye = { ...view.eyeAt(at, FRAME / 1000, { ...scale, strength }) }
-    }
-    return { eye, turn: view.turn.x }
-  }
-  assert.ok(Math.abs(turned(0.05).turn) < 0.01)
-  const right = turned(0.5)
-  assert.ok(right.turn > 0.35 && right.turn <= 0.5, `${right.turn}`)
-  // The swing of the eyes is left out: it would open the view on the wrong side.
-  assert.ok(right.eye.x < 0.3 * (9 / 20) * 1.2, `${right.eye.x}`)
-  assert.ok(Math.abs(turned(-0.5).turn + right.turn) < 1e-6)
-  assert.ok(turned(1.4, 2).turn <= 0.6)
-})
-
 test('a still head gives a still picture through camera noise', () => {
   const { view, t } = calibrated(0, 0, 60)
   const n = noise(7)

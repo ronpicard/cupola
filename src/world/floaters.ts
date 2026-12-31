@@ -2,6 +2,7 @@
 
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
+import type { Size } from '../parallax/projection.ts'
 import { body, type Body } from './floatPhysics.ts'
 import { paint, random, wearTexture } from './textures.ts'
 
@@ -13,9 +14,29 @@ export type Floaters = {
   pickables: THREE.Object3D[]
   bodyOf(object: THREE.Object3D, instance?: number): Body | null
   setTool(model: THREE.Object3D): void
+  /** Brings everything along as the viewer floats up to the window. `arrived` runs 0 to 1. */
+  follow(arrived: number, view: WindowView): void
   sync(time: number): void
   dispose(): void
 }
+
+/** What the viewer sees from their starting place at the window. */
+export type WindowView = {
+  pane: Size
+  /** Depth of the glass, and how far in front of it the eye is. */
+  z: number
+  distance: number
+}
+
+/** By the glass things are seen from half as far away, so they are drawn at their real size. */
+const SIZE_AT_WINDOW = 0.6
+
+/**
+ * Where something floats at the window: across and up as a share of the way to the edge of the
+ * view, and how far in front of the glass. Around the rim, so the middle stays clear, and close to
+ * the glass, because what is nearer to the viewer swings across the view as they move.
+ */
+type Perch = readonly [across: number, up: number, ahead: number]
 
 const CANDY_COLORS = [0xd8262c, 0xf28c1b, 0xf6cf1f, 0x2f9e44, 0x1f6fd1, 0x7a4527]
 const CANDY_COUNT = 12
@@ -35,13 +56,16 @@ export function createFloaters(narrow: boolean): Floaters {
   const rand = random(42)
   const bodies: Body[] = []
   const items: { object: THREE.Object3D; body: Body }[] = []
+  const perches: { body: Body; cabin: Body['home']; radius: number; perch: Perch }[] = []
   const owner = new Map<THREE.Object3D, Body>()
 
   // On a phone held upright everything moves in towards the middle and spreads vertically.
   const place = (x: number, y: number, z: number) => (narrow ? { x: x * 0.52, y: y * 1.5, z } : { x, y, z })
-  const float = (object: THREE.Object3D, options: Parameters<typeof body>[0]) => {
+  const settle = (b: Body, perch: Perch) => perches.push({ body: b, cabin: { ...b.home }, radius: b.radius, perch })
+  const float = (object: THREE.Object3D, perch: Perch, options: Parameters<typeof body>[0]) => {
     const b = body({ phase: rand() * 6, spin: { x: (rand() - 0.5) * 0.22, y: (rand() - 0.5) * 0.22, z: (rand() - 0.5) * 0.16 }, ...options })
     bodies.push(b)
+    settle(b, perch)
     items.push({ object, body: b })
     object.traverse((child) => {
       owner.set(child, b)
@@ -73,7 +97,7 @@ export function createFloaters(narrow: boolean): Floaters {
     clip.rotation.x = -0.02
     mesh(new RoundedBoxGeometry(0.0034, 0.004, 0.005, 2, 0.0008), chrome, pen, 0, 0.074, 0.0072)
     pen.scale.setScalar(1.25)
-    float(pen, { home: place(-0.19, -0.16, 0.5), radius: 0.055, rotation: euler(0.65, 0.3, -0.95), wander: 0.018, mass: 0.12, spin: { x: 0.04, y: 0.02, z: 0.09 } })
+    float(pen, [0.16, -0.86, 0.16], { home: place(-0.19, -0.16, 0.5), radius: 0.055, rotation: euler(0.65, 0.3, -0.95), wander: 0.018, mass: 0.12, spin: { x: 0.04, y: 0.02, z: 0.09 } })
   }
 
   // --- Sweets, scattered in depth from behind the glass to close to your face ------------------
@@ -94,6 +118,7 @@ export function createFloaters(narrow: boolean): Floaters {
     const b = body({ home: { x: home.x * near, y: home.y * near, z: home.z }, radius: 0.0165, mass: 0.05, wander: 0.025, phase: rand() * 6, rotation: euler(rand() * 6, rand() * 6, 0), spin: { x: rand() - 0.5, y: rand() - 0.5, z: rand() - 0.5 } })
     bodies.push(b)
     candyBodies.push(b)
+    settle(b, [0.72 + Math.cos(angle) * r * 1.6, 0.12 + Math.sin(angle) * r * 2.6, 0.04 + t * 0.1])
     candies.setColorAt(i, new THREE.Color(CANDY_COLORS[i % CANDY_COLORS.length]))
   }
   disposables.push(candies)
@@ -131,7 +156,7 @@ export function createFloaters(narrow: boolean): Floaters {
     const strapShape = new THREE.Shape([new THREE.Vector2(-0.0009, -0.008), new THREE.Vector2(0.0009, -0.008), new THREE.Vector2(0.0009, 0.008), new THREE.Vector2(-0.0009, 0.008)])
     mesh(new THREE.ExtrudeGeometry(strapShape, { steps: 110, extrudePath: strapCurve, bevelEnabled: false }), grip, camera)
     camera.scale.setScalar(1.5)
-    float(camera, { home: place(0.6, -0.27, -0.24), radius: 0.125, rotation: euler(0.18, -0.85, 0.2), wander: 0.02, mass: 2.4 })
+    float(camera, [0.84, -0.74, 0.12], { home: place(0.6, -0.27, -0.24), radius: 0.125, rotation: euler(0.18, -0.85, 0.2), wander: 0.02, mass: 2.4 })
   }
 
   // --- The rubber duck: a crew's traditional zero-g indicator is a small toy on a string ---------
@@ -170,7 +195,7 @@ export function createFloaters(narrow: boolean): Floaters {
     const lower = mesh(new THREE.SphereGeometry(0.012, 36, 20), orange, duck, 0, 0.0475, 0.0595)
     lower.scale.set(1, 0.3, 0.95)
     duck.scale.setScalar(1.18)
-    float(duck, { home: place(-0.5, -0.27, -0.16), radius: 0.088, rotation: euler(0.22, 0.7, 0.24), wander: 0.02, mass: 0.7 })
+    float(duck, [-0.8, -0.68, 0.12], { home: place(-0.5, -0.27, -0.16), radius: 0.088, rotation: euler(0.22, 0.7, 0.24), wander: 0.02, mass: 0.7 })
   }
 
   // --- A checklist card ------------------------------------------------------------------------
@@ -221,16 +246,20 @@ export function createFloaters(narrow: boolean): Floaters {
     mesh(back, edge, card)
     const ring = mesh(new THREE.TorusGeometry(0.011, 0.0013, 10, 36), chrome, card, -0.058, 0.099, 0.004)
     ring.rotation.set(0.5, 1.1, 0)
-    float(card, { home: place(-0.68, 0.24, -0.42), radius: 0.12, rotation: euler(-0.16, 0.42, 0.14), wander: 0.02, mass: 0.35, spin: { x: 0.01, y: 0.02, z: 0.012 } })
+    float(card, [-1.04, 0.3, 0.12], { home: place(-0.68, 0.24, -0.42), radius: 0.12, rotation: euler(-0.16, 0.42, 0.14), wander: 0.02, mass: 0.35, spin: { x: 0.01, y: 0.02, z: 0.012 } })
   }
 
   const toolHolder = new THREE.Group()
-  float(toolHolder, { home: place(0.63, 0.24, -0.46), radius: 0.12, rotation: euler(0.3, 0.9, -0.5), wander: 0.02, mass: 2 })
+  float(toolHolder, [1.08, 0.42, 0.12], { home: place(0.63, 0.24, -0.46), radius: 0.12, rotation: euler(0.3, 0.9, -0.5), wander: 0.02, mass: 2 })
 
   // --- Water, which pulls itself into wobbling balls ----------------------------------------------
   const water: Floaters['water'] = []
   const waterBodies: Body[] = []
-  for (const [x, y, z, r] of [[-0.115, 0.075, 0.2, 0.054], [-0.03, 0.135, 0.3, 0.015], [-0.185, 0.0, 0.33, 0.0105]] as const) {
+  for (const [x, y, z, r, perch] of [
+    [-0.115, 0.075, 0.2, 0.054, [-0.7, 0.62, 0.12]],
+    [-0.03, 0.135, 0.3, 0.015, [-0.5, 0.78, 0.15]],
+    [-0.185, 0.0, 0.33, 0.0105, [-0.82, 0.36, 0.16]],
+  ] as const) {
     const geometry = keep(new THREE.IcosahedronGeometry(1, r > 0.03 ? 24 : 10))
     const material = keep(
       new THREE.ShaderMaterial({
@@ -316,6 +345,7 @@ export function createFloaters(narrow: boolean): Floaters {
     drop.scale.setScalar(r)
     const b = body({ home: place(x, y, z), radius: r, mass: Math.pow(r * 10, 3) + 0.02, wander: 0.022, phase: rand() * 6 })
     bodies.push(b)
+    settle(b, perch)
     waterBodies.push(b)
     water.push(drop)
     owner.set(drop, b)
@@ -324,7 +354,8 @@ export function createFloaters(narrow: boolean): Floaters {
   const m = new THREE.Matrix4()
   const q = new THREE.Quaternion()
   const pos = new THREE.Vector3()
-  const one = new THREE.Vector3(1, 1, 1)
+  const size = new THREE.Vector3(1, 1, 1)
+  let placed = ''
 
   return {
     group,
@@ -346,13 +377,33 @@ export function createFloaters(narrow: boolean): Floaters {
       toolHolder.add(model)
       model.traverse((child) => owner.set(child, b))
     },
+    follow(arrived, { pane, z, distance }) {
+      const key = `${arrived} ${pane.width} ${pane.height}`
+      if (key === placed) return
+      placed = key
+      const scale = 1 + (SIZE_AT_WINDOW - 1) * arrived
+      size.setScalar(scale)
+      for (const { object } of items) object.scale.setScalar(scale)
+      for (const { body: b, cabin, radius, perch: [across, up, ahead] } of perches) {
+        const narrowing = 1 - ahead / distance
+        const [x, y] = [(across * narrowing * pane.width) / 2, (up * narrowing * pane.height) / 2]
+        const home = { x: cabin.x + (x - cabin.x) * arrived, y: cabin.y + (y - cabin.y) * arrived, z: cabin.z + (z + ahead - cabin.z) * arrived }
+        // Carried along with the move, and left to drift from there.
+        b.position.x += home.x - b.home.x
+        b.position.y += home.y - b.home.y
+        b.position.z += home.z - b.home.z
+        b.home = home
+        b.radius = radius * scale
+      }
+      water.forEach((drop, i) => drop.scale.setScalar(waterBodies[i]!.radius))
+    },
     sync(time) {
       for (const { object, body: b } of items) {
         object.position.set(b.position.x, b.position.y, b.position.z)
         object.quaternion.set(...b.rotation)
       }
       candyBodies.forEach((b, i) => {
-        m.compose(pos.set(b.position.x, b.position.y, b.position.z), q.set(...b.rotation), one)
+        m.compose(pos.set(b.position.x, b.position.y, b.position.z), q.set(...b.rotation), size)
         candies.setMatrixAt(i, m)
       })
       candies.instanceMatrix.needsUpdate = true
