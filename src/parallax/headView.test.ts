@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { HeadView, softLimit, type HeadViewScale } from './headView.ts'
-import { OneEuro } from './oneEuro.ts'
+import { Glide, Track } from './motion.ts'
 import { PointerView } from './pointerView.ts'
 import { NEUTRAL_DISTANCE } from './projection.ts'
 
@@ -97,6 +97,57 @@ test('keeps up with a moving head', () => {
   assert.ok(worst < (2 / 20) * 1.2, `fell ${((worst / 1.2) * 20).toFixed(2)} cm behind`)
 })
 
+test('tilting the head moves the view smoothly between camera frames', () => {
+  const { view, t } = calibrated(0, 0, 58)
+  const n = noise(3)
+  // Rocking 24 degrees each way about the neck carries the eyes along an arc.
+  const path = (at: number) => {
+    const roll = 0.42 * Math.sin(((at - t) / 1000) * Math.PI)
+    return { x: 12 * Math.sin(roll), y: 12 * (Math.cos(roll) - 1), z: 58 }
+  }
+  const draw = 1000 / 120
+  const delay = 45
+  const seen: number[] = []
+  const real: number[] = []
+  let worst = 0
+  let sampled = t
+  for (let now = t + delay; now < t + 5000; now += draw) {
+    for (; sampled + delay <= now; sampled += FRAME) {
+      const p = path(sampled)
+      view.sample({ x: p.x + n() * 0.12, y: p.y + n() * 0.12, z: p.z + n() * 0.8 }, sampled)
+    }
+    const eye = view.eyeAt(now, draw / 1000, scale)
+    if (now < t + 1000) continue
+    seen.push((eye.x / 1.2) * 20)
+    real.push(path(now).x)
+    worst = Math.max(worst, Math.abs(seen.at(-1)! - real.at(-1)!))
+  }
+  // How sharply the speed changes from one drawn frame to the next, which is what reads as stutter.
+  const jerkiness = (xs: number[]) => Math.hypot(...xs.slice(2).map((x, i) => x - 2 * xs[i + 1]! + xs[i]!))
+  const ratio = jerkiness(seen) / jerkiness(real)
+  assert.ok(ratio < 7, `${ratio.toFixed(1)} times as jerky as the head`)
+  assert.ok(worst < 2, `fell ${worst.toFixed(2)} cm behind`)
+})
+
+test('a quick move that stops does not swing past where the head is', () => {
+  const { view, t } = calibrated(0, 0, 60)
+  const eased = (at: number) => {
+    const u = Math.min(1, Math.max(0, (at - t - 500) / 500))
+    return u * u * (3 - 2 * u)
+  }
+  let [farthest, closest] = [0, Infinity]
+  for (let at = t; at < t + 2500; at += FRAME) {
+    view.sample({ x: 8 * eased(at), y: 0, z: 60 - 15 * eased(at) }, at)
+    for (let i = 1; i <= 4; i++) {
+      const eye = view.eyeAt(at + (i * FRAME) / 4, FRAME / 4000, scale)
+      farthest = Math.max(farthest, (eye.x / 1.2) * 20)
+      closest = Math.min(closest, (eye.z / NEUTRAL_DISTANCE) * 60)
+    }
+  }
+  assert.ok(farthest < 8 * 1.08, `went ${farthest.toFixed(2)} cm across for 8`)
+  assert.ok(60 - closest < 15 * 1.08, `leaned in ${(60 - closest).toFixed(2)} cm for 15`)
+})
+
 test('recentring takes the new position as the middle', () => {
   const { view, t } = calibrated(0, 0, 60)
   view.recenter()
@@ -111,11 +162,27 @@ test('soft limit is exact near the middle and never passes its limit', () => {
   assert.ok(softLimit(0.9, 1) > softLimit(0.8, 1))
 })
 
-test('one euro filter starts at the first value and settles on a constant', () => {
-  const f = new OneEuro({ minCutoff: 1, beta: 0.1, derivativeCutoff: 1 })
-  assert.equal(f.push(5, 0.033), 5)
-  for (let i = 0; i < 200; i++) f.push(9, 0.033)
-  assert.ok(Math.abs(f.value - 9) < 0.01)
+test('a track starts at the first sample, settles on a constant and learns a steady speed', () => {
+  const track = new Track({ rest: 3, gain: 4, most: 40, floor: 1 })
+  track.push(5, 0.033)
+  assert.equal(track.value, 5)
+  for (let i = 0; i < 200; i++) track.push(9, 0.033)
+  assert.ok(Math.abs(track.value - 9) < 0.01)
+  for (let i = 1; i < 60; i++) track.push(9 + i * 0.5, 0.05)
+  assert.ok(Math.abs(track.value - (9 + 59 * 0.5)) < 0.05, `${track.value}`)
+  assert.ok(Math.abs(track.velocity - 10) < 0.2, `${track.velocity}`)
+})
+
+test('a glide moves the same at any frame rate and matches a goal at steady speed', () => {
+  const run = (dt: number) => {
+    const glide = new Glide(0)
+    for (let i = 1; i <= Math.round(0.4 / dt); i++) glide.step(3 + 2 * i * dt, 2, 12, dt)
+    return glide.value
+  }
+  assert.ok(Math.abs(run(1 / 60) - run(1 / 240)) < 1e-9)
+  const glide = new Glide(0)
+  for (let i = 1; i <= 200; i++) glide.step(3 + (2 * i) / 60, 2, 12, 1 / 60)
+  assert.ok(Math.abs(glide.value - (3 + 400 / 60)) < 1e-6)
 })
 
 test('the mouse moves the eye towards the pointer, and tilt starts from how the phone is held', () => {

@@ -5,7 +5,7 @@
  */
 
 import type { EyePosition } from './eyes.ts'
-import { OneEuro } from './oneEuro.ts'
+import { Glide, Track } from './motion.ts'
 import { NEUTRAL_DISTANCE, type Size, type Vec3 } from './projection.ts'
 
 export type HeadStatus = 'searching' | 'calibrating' | 'tracking' | 'lost'
@@ -17,10 +17,12 @@ const CALIBRATION_MIN_SAMPLES = 8
 const LOST_AFTER_MS = 450
 const RETURN_AFTER_MS = 1400
 /** Longest the head's motion is extrapolated, covering camera and detection delay. */
-const MAX_PREDICTION_MS = 75
-/** Below this speed (cm/s) prediction would only amplify noise. */
-const PREDICTION_SPEED_FLOOR = 3
-const PREDICTION_SPEED_FULL = 14
+const MAX_PREDICTION_MS = 100
+/** How quickly the view closes on the head, per second. */
+const FOLLOW_RATE = 36
+const FOLLOW_RATE_DISTANCE = 28
+/** Coming home after losing the face is slow and calm. */
+const HOME_RATE = 2.4
 
 const MIN_DISTANCE = 0.5
 const MAX_DISTANCE = 3.2
@@ -51,14 +53,16 @@ export const NEUTRAL_EYE: Readonly<Vec3> = { x: 0, y: 0, z: NEUTRAL_DISTANCE }
 
 export class HeadView {
   status: HeadStatus = 'searching'
-  private readonly fx = new OneEuro({ minCutoff: 1.4, beta: 0.32, derivativeCutoff: 6 })
-  private readonly fy = new OneEuro({ minCutoff: 1.4, beta: 0.32, derivativeCutoff: 6 })
-  private readonly fz = new OneEuro({ minCutoff: 0.9, beta: 0.16, derivativeCutoff: 4 })
+  private readonly tx = new Track({ rest: 3, gain: 8, most: 55, floor: 1 })
+  private readonly ty = new Track({ rest: 3, gain: 8, most: 55, floor: 1 })
+  private readonly tz = new Track({ rest: 11, gain: 1, most: 32, floor: 2 })
   private neutral: EyePosition | null = null
   private pending: EyePosition[] = []
   private pendingSince = 0
   private lastSample = -Infinity
-  private readonly eye: Vec3 = { ...NEUTRAL_EYE }
+  private readonly eyeX = new Glide(NEUTRAL_EYE.x)
+  private readonly eyeY = new Glide(NEUTRAL_EYE.y)
+  private readonly eyeZ = new Glide(NEUTRAL_EYE.z)
 
   /** Forget the middle position. The next moment of steady tracking sets a new one. */
   recenter(): void {
@@ -79,12 +83,12 @@ export class HeadView {
     const gap = time - this.lastSample
     if (gap <= 0) return
     // A long gap means a new sighting: start clean instead of swooping across the room.
-    if (gap > LOST_AFTER_MS) for (const f of [this.fx, this.fy, this.fz]) f.reset()
+    if (gap > LOST_AFTER_MS) for (const track of [this.tx, this.ty, this.tz]) track.reset()
     this.lastSample = time
     const dt = Math.min(gap, 200) / 1000
-    this.fx.push(position.x, dt)
-    this.fy.push(position.y, dt)
-    this.fz.push(position.z, dt)
+    this.tx.push(position.x, dt)
+    this.ty.push(position.y, dt)
+    this.tz.push(position.z, dt)
 
     if (this.neutral) {
       this.status = 'tracking'
@@ -106,25 +110,28 @@ export class HeadView {
 
   /** Eye position for the frame being drawn at `now`, `dt` seconds after the previous one. */
   eyeAt(now: number, dt: number, scale: HeadViewScale): Readonly<Vec3> {
-    const target = this.targetAt(now, scale)
-    // Tracking eases over a frame or two; coming home after losing the face is slow and calm.
-    const following = now - this.lastSample < RETURN_AFTER_MS && this.neutral !== null
-    const blend = 1 - Math.exp(-dt / (following ? 0.022 : 0.7))
-    this.eye.x += (target.x - this.eye.x) * blend
-    this.eye.y += (target.y - this.eye.y) * blend
-    this.eye.z += (target.z - this.eye.z) * blend
-    return this.eye
+    const goal = this.goalAt(now, scale)
+    const before = this.goalAt(now - dt * 1000, scale)
+    const following = this.neutral !== null && now - this.lastSample < RETURN_AFTER_MS
+    const rate = following ? FOLLOW_RATE : HOME_RATE
+    // The way home starts with a jump in the goal, which is not movement.
+    const speed = (to: number, from: number) => (following && dt > 0 ? (to - from) / dt : 0)
+    return {
+      x: this.eyeX.step(goal.x, speed(goal.x, before.x), rate, dt),
+      y: this.eyeY.step(goal.y, speed(goal.y, before.y), rate, dt),
+      z: this.eyeZ.step(goal.z, 0, following ? FOLLOW_RATE_DISTANCE : HOME_RATE, dt),
+    }
   }
 
-  private targetAt(now: number, { screenHeightCm, screen, strength }: HeadViewScale): Vec3 {
+  /** Where the newest samples say the eye is at `now`. */
+  private goalAt(now: number, { screenHeightCm, screen, strength }: HeadViewScale): Vec3 {
     if (!this.neutral || now - this.lastSample > RETURN_AFTER_MS) return NEUTRAL_EYE
-    const speed = Math.hypot(this.fx.velocity, this.fy.velocity)
-    const trust = Math.min(1, Math.max(0, (speed - PREDICTION_SPEED_FLOOR) / (PREDICTION_SPEED_FULL - PREDICTION_SPEED_FLOOR)))
-    const lead = (Math.min(MAX_PREDICTION_MS, Math.max(0, now - this.lastSample)) / 1000) * trust
-    const x = this.fx.value + this.fx.velocity * lead - this.neutral.x
-    const y = this.fy.value + this.fy.velocity * lead - this.neutral.y
+    const lead = Math.min(MAX_PREDICTION_MS, Math.max(0, now - this.lastSample)) / 1000
+    const x = this.tx.value + this.tx.velocity * lead - this.neutral.x
+    const y = this.ty.value + this.ty.velocity * lead - this.neutral.y
+    // Distance is not predicted: it is the noisier measurement, and guessing ahead overshoots.
     const worldPerCm = (screen.height / screenHeightCm) * strength
-    const distance = NEUTRAL_DISTANCE * Math.pow(Math.max(this.fz.value, 5) / this.neutral.z, strength)
+    const distance = NEUTRAL_DISTANCE * Math.pow(Math.max(this.tz.value, 5) / this.neutral.z, strength)
     return {
       x: softLimit(x * worldPerCm, screen.width * 0.95),
       y: softLimit(y * worldPerCm, screen.height * 0.95),

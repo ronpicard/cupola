@@ -23,14 +23,16 @@ export async function createDetector({ modelUrl, loaderUrl, wasmUrl }: Files, ca
       minFaceDetectionConfidence: 0.5,
       minFacePresenceConfidence: 0.5,
       minTrackingConfidence: 0.5,
+      outputFacialTransformationMatrixes: true,
     },
   )
   let previous = 0
   return {
     detect(image, width, height, time) {
       previous = Math.max(previous + 1, Math.round(time))
-      const face = landmarker.detectForVideo(image, previous).faceLandmarks[0]
-      return face ? estimateEyes(face, width, height) : null
+      const { faceLandmarks, facialTransformationMatrixes } = landmarker.detectForVideo(image, previous)
+      const face = faceLandmarks[0]
+      return face ? estimateEyes(face, facialTransformationMatrixes[0]?.data, width, height) : null
     },
     close: () => landmarker.close(),
   }

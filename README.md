@@ -28,8 +28,8 @@ If the view will not follow you on an Apple camera, turn off Center Stage. It ke
 
 ## How it works
 
-- [MediaPipe Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker) finds your eyes in each camera frame, in a worker so it never holds up the drawing. The distance between your eyes gives how far away you are.
-- A [One Euro filter](https://gery.casiez.net/1euro/) steadies the result, and a short prediction makes up for the camera's delay.
+- [MediaPipe Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker) finds your eyes in each camera frame, in a worker so it never holds up the drawing. It fits a model of a head to your whole face, so tilting or turning your head does not throw it off.
+- The result is steadied while you are still, and a short prediction makes up for the camera's delay. Each new measurement bends the motion instead of interrupting it, so the view stays smooth between camera frames.
 - The 3D camera sits where your eye is and never turns. Its view is skewed so that its edges always meet the edges of the screen, which is how a real window behaves.
 - A shader draws the Earth: sunlight scattering through the air, cloud shadows, glare off the sea, city lights, airglow and aurora. The sky holds 9,096 stars in their real places.
 - The rendering cost steps down by itself when frames stay slow.
