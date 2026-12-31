@@ -23,13 +23,13 @@ export type Floaters = {
 /** What the viewer sees from their starting place at the window. */
 export type WindowView = {
   pane: Size
-  /** Depth of the glass, and how far in front of it the eye is. */
+  /** Depth of the middle of the screen, and how far in front of it the eye is. */
   z: number
   distance: number
 }
 
-/** By the glass things are seen from half as far away, so they are drawn at their real size. */
-const SIZE_AT_WINDOW = 0.6
+/** At the window things are seen from closer than in the welcome picture, so they are drawn a little smaller. */
+const SIZE_AT_WINDOW = 0.86
 
 /**
  * Where something floats at the window: across and up as a share of the way to the edge of the
@@ -304,7 +304,8 @@ export function createFloaters(narrow: boolean): Floaters {
           varying float vRadius;
           vec3 behind(vec3 from, vec3 dir) {
             // Where this bent ray lands in the picture behind, a little beyond the windows.
-            vec3 far = from + dir * (2.2 / max(-dir.z, 0.22));
+            float ahead = -(viewMatrix * vec4(dir, 0.0)).z;
+            vec3 far = from + dir * (2.2 / max(ahead, 0.22));
             vec4 clip = projectionMatrix * viewMatrix * vec4(far, 1.0);
             vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
             // Fold at the edges rather than smearing the border pixels.

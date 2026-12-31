@@ -10,13 +10,14 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 
 import { NEUTRAL_DISTANCE, screenInWorld, windowFrustum, type Size, type Vec3 } from '../parallax/projection.ts'
-import { OPENING, PANE_Z } from './cabin.ts'
+import { OPENING, OUTER, PANE_Z } from './cabin.ts'
 import { createCupola } from './cupola.ts'
 import { createEarth } from './earth.ts'
 import { createExterior } from './exterior.ts'
+import { createInterior } from './interior.ts'
 import { createFloaters } from './floaters.ts'
 import { nudge, step, type Body, type Held, type Room } from './floatPhysics.ts'
-import { facing, hitEarth, latLon, momentAt, orbitAt, scale, spaceAhead, sunlightAt, swing, type Facing, type OrbitMoment, type OrbitState } from './orbit.ts'
+import { hitEarth, latLon, momentAt, orbitAt, scale, spaceAhead, sunlightAt, swing, type OrbitMoment, type OrbitState } from './orbit.ts'
 import { placeName } from './places.ts'
 import { FrameWatch, QUALITY } from './quality.ts'
 import { outlookFrom, type Outlook, type Stance } from './viewpoint.ts'
@@ -30,6 +31,7 @@ const FAR = 200
 const MAX_FRAME_SECONDS = 1 / 15
 /** Something held stays at least this far in front of the viewer. */
 const REACH = 0.3
+const STRAIGHT_AHEAD = { x: 0, y: 0, tilt: 0 }
 /** Seconds for one trip round the Earth. The real station takes 92 minutes. */
 export const LAP_SECONDS = 540
 
@@ -86,9 +88,8 @@ export class Engine {
   private readonly canvas: HTMLCanvasElement
 
   private readonly cupola = createCupola()
+  private readonly interior = createInterior()
   private readonly exterior = createExterior()
-  /** Holds the station, so it can swing round the viewer's eye. */
-  private readonly outside = new THREE.Group()
   private readonly floaters
   private readonly earth
 
@@ -109,7 +110,7 @@ export class Engine {
   private readonly watch = new FrameWatch()
   private viewport: Size = { width: 1, height: 1 }
   private screen: Size = { width: 2, height: 1.2 }
-  private outlook: Outlook = { eye: { x: 0, y: 0, z: 1 }, glass: { x: 0, y: 0, z: 0 }, pane: { width: 2, height: 1.2 } }
+  private outlook: Outlook = outlookFrom({ eye: { x: 0, y: 0, z: NEUTRAL_DISTANCE }, turn: STRAIGHT_AHEAD, arrived: 0 }, { width: 2, height: 1.2 })
   private exposure = 1
   private lapValue: number
   private lapTarget: number | null = null
@@ -125,7 +126,8 @@ export class Engine {
   moving = true
 
   private held: Held | null = null
-  private heldDepth = 0
+  /** How far ahead of the viewer the held thing is. */
+  private heldAhead = 0
   /** Where the pointer last was while holding something, in page pixels. */
   private grip = { clientX: 0, clientY: 0 }
   private press: { x: number; y: number; time: number; body: Body; hit: Vec3 } | null = null
@@ -147,8 +149,7 @@ export class Engine {
     this.earth = createEarth(this.renderer, options.touch ? 11 : 16)
     this.camera.matrixAutoUpdate = true
 
-    this.outside.add(this.exterior.group)
-    this.scene.add(this.cupola.group, this.outside, this.floaters.group, ...this.earth.objects)
+    this.scene.add(this.cupola.group, this.interior.group, this.exterior.group, this.floaters.group, ...this.earth.objects)
     for (const drop of this.floaters.water) this.waterScene.add(drop)
     this.addLights()
 
@@ -338,10 +339,8 @@ export class Engine {
 
     const stance = this.options.stance(now, dt, this.screen)
     this.aim(stance)
-    const look = facing(stance.turn)
-    this.turnOutside(look)
-    const seen = swing(orbit, look)
-    this.light(seen, dt)
+    const seen = swing(orbit, this.outlook.facing)
+    this.light(orbit, dt)
     this.earth.update(orbit, seen, this.spaceIn(seen), this.camera, time, this.renderer.getPixelRatio())
     this.simulate(time, dt)
     this.exterior.update(time, orbit.sunInWindow, this.earth.daylight)
@@ -379,30 +378,28 @@ export class Engine {
     }
   }
 
-  /** The heart of it: put the camera at the viewer's eye and skew the view through the glass. */
+  /**
+   * The heart of it: put the camera at the viewer's eye and skew the view through the screen. When
+   * the head turns, the screen comes round with it, so the whole station moves across it as one.
+   */
   private aim(stance: Readonly<Stance>): void {
     this.outlook = outlookFrom(stance, this.screen)
-    const { eye: start, glass: at, pane: seen } = outlookFrom({ eye: { x: 0, y: 0, z: NEUTRAL_DISTANCE }, arrived: 1 }, this.screen)
-    this.floaters.follow(stance.arrived, { pane: seen, z: at.z, distance: start.z - at.z })
-    const { eye, glass, pane } = this.outlook
-    const f = windowFrustum({ x: eye.x - glass.x, y: eye.y - glass.y, z: eye.z - glass.z }, pane, NEAR)
+    const rest = outlookFrom({ eye: { x: 0, y: 0, z: NEUTRAL_DISTANCE }, turn: STRAIGHT_AHEAD, arrived: 1 }, this.screen)
+    this.floaters.follow(stance.arrived, { pane: rest.pane, z: rest.eye.z - rest.seat.z, distance: rest.seat.z })
+    const { eye, facing, seat, pane } = this.outlook
+    const f = windowFrustum(seat, pane, NEAR)
+    const [right, up, back] = [facing.right, facing.up, facing.back].map((axis) => new THREE.Vector3(...axis)) as [THREE.Vector3, THREE.Vector3, THREE.Vector3]
     this.camera.position.set(eye.x, eye.y, eye.z)
+    this.camera.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, back))
     this.camera.projectionMatrix.makePerspective(f.left, f.right, f.top, f.bottom, NEAR, FAR)
     this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert()
     this.camera.updateMatrixWorld()
   }
 
-  /** Swings the station about the viewer's eye, which moves it across the view and nothing else. */
-  private turnOutside({ right, up, back }: Facing): void {
-    const { quaternion, position } = this.outside
-    // The axes say where the viewer looks. The station goes the opposite way.
-    quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(...right), new THREE.Vector3(...up), new THREE.Vector3(...back))).invert()
-    position.copy(this.camera.position).applyQuaternion(quaternion).negate().add(this.camera.position)
-  }
-
-  /** How much of the view is empty space, going by what is behind the middle of the glass. */
+  /** How much of the view is empty space, going by what is behind the middle of the screen. */
   private spaceIn({ position, right, up, back }: OrbitState): number {
-    const gaze = new THREE.Vector3().copy(this.outlook.glass).sub(this.camera.position).normalize()
+    const { seat } = this.outlook
+    const gaze = new THREE.Vector3(-seat.x, -seat.y, -seat.z).normalize()
     const at = (i: 0 | 1 | 2) => right[i] * gaze.x + up[i] * gaze.y + back[i] * gaze.z
     return spaceAhead(position, [at(0), at(1), at(2)])
   }
@@ -435,9 +432,8 @@ export class Engine {
     maxZ: 0.82,
     radiusAt: (z) => {
       if (z < -0.08) return Math.max(0.5 + (z + 0.95) * 0.7, OPENING)
-      // In front of the glass, stay inside the cone the viewer can see.
-      const reach = Math.min(this.screen.width, this.screen.height * 1.25) / 2
-      return Math.max(reach * (1 - Math.max(z, 0) / 1.45) * 0.94, 0.1)
+      // Past the windows the module opens out, and the viewer can turn to see what drifted there.
+      return OUTER
     },
   }
 
@@ -453,11 +449,11 @@ export class Engine {
 
   private aimRay(event: { clientX: number; clientY: number }): void {
     const rect = this.canvas.getBoundingClientRect()
-    // A point on the glass is the same point in the world, so the ray is simply eye to finger.
-    const { glass, pane } = this.outlook
+    // A point on the screen is the same point in the world, so the ray is simply eye to finger.
+    const { seat, pane } = this.outlook
     const x = ((event.clientX - rect.left) / rect.width - 0.5) * pane.width
     const y = (0.5 - (event.clientY - rect.top) / rect.height) * pane.height
-    const direction = new THREE.Vector3(glass.x + x, glass.y + y, glass.z).sub(this.camera.position).normalize()
+    const direction = new THREE.Vector3(x - seat.x, y - seat.y, -seat.z).normalize().applyQuaternion(this.camera.quaternion)
     this.raycaster.set(this.camera.position, direction)
     this.raycaster.near = 0
     this.raycaster.far = 6
@@ -493,7 +489,7 @@ export class Engine {
     if (!found) return
     const { body, hit } = found
     this.press = { x: event.clientX, y: event.clientY, time: performance.now(), body, hit: { x: hit.x, y: hit.y, z: hit.z } }
-    this.heldDepth = body.position.z
+    this.heldAhead = this.camera.worldToLocal(new THREE.Vector3(body.position.x, body.position.y, body.position.z)).z * -1
     this.held = { body, target: { ...body.position } }
     this.grip = { clientX: event.clientX, clientY: event.clientY }
     this.canvas.setPointerCapture(event.pointerId)
@@ -514,14 +510,12 @@ export class Engine {
     if (!this.held) return
     this.aimRay(this.grip)
     const { origin, direction } = this.raycaster.ray
-    // Leaning in while holding something pushes it along ahead.
-    const depth = Math.min(this.heldDepth, origin.z - REACH)
-    // At the window there is no room left ahead, so it slips out of hand and drifts aside.
-    if (depth < this.room.minZ + this.held.body.radius) return this.letGo()
-    const t = (depth - origin.z) / direction.z
-    this.held.target.x = origin.x + direction.x * t
-    this.held.target.y = origin.y + direction.y * t
-    this.held.target.z = depth
+    const forward = this.camera.getWorldDirection(new THREE.Vector3())
+    const reach = Math.max(this.heldAhead, REACH) / Math.max(direction.dot(forward), 0.2)
+    // It goes with the viewer until it meets the glass.
+    const { minZ } = this.room
+    const toGlass = direction.z < 0 ? (minZ + this.held.body.radius - origin.z) / direction.z : Infinity
+    Object.assign(this.held.target, origin.clone().addScaledVector(direction, Math.min(reach, toGlass)))
   }
 
   private letGo(): void {
@@ -556,6 +550,7 @@ export class Engine {
     window.removeEventListener('pointerup', this.onUp)
     window.removeEventListener('pointercancel', this.onUp)
     this.cupola.dispose()
+    this.interior.dispose()
     this.exterior.dispose()
     this.floaters.dispose()
     this.earth.dispose()

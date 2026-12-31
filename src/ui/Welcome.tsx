@@ -38,11 +38,11 @@ export function Welcome({ problem, touch, onCamera, onPointer }: Props) {
           <p>{trouble.fix}</p>
         ) : (
           <>
-            <p>Your screen is a window on a space station, and the view moves as you do.</p>
+            <p>Your screen is a way into a space station, and all of it moves as you do.</p>
             <ul className="how">
               <li>
                 <Icon name="head" />
-                <span>Move, turn or tilt your head to look around, as you would at a real window. Lean in to see more.</span>
+                <span>Move, turn or tilt your head to look out of the windows and around the cabin. Lean in to get closer.</span>
               </li>
               <li>
                 <Icon name="camera" />

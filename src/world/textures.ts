@@ -230,3 +230,175 @@ export function smudgeTexture(): THREE.CanvasTexture {
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping
   return texture
 }
+
+/** The face of an equipment rack: lockers, vents, switches and soft bags, darker into its edges. */
+export function rackTexture(seed: number): THREE.CanvasTexture {
+  const rand = random(seed)
+  const [W, H] = [512, 1408]
+  const pick = <T,>(from: readonly T[]): T => from[Math.floor(rand() * from.length)]!
+  return paint(W, H, (g) => {
+    g.fillStyle = '#8f8c84'
+    g.fillRect(0, 0, W, H)
+    const words = ['STOWAGE', 'AIR', 'WATER', 'POWER', 'CREW', 'TOOLS', 'MEDICAL', 'DATA', 'FILTERS', 'SAMPLES', 'FOOD', 'SPARES'] as const
+    const text = (label: string, x: number, y: number, size: number, ink: string) => {
+      g.fillStyle = ink
+      g.font = `700 ${size}px B612, Helvetica, Arial, sans-serif`
+      g.fillText(label, x, y)
+    }
+    const cell = (x: number, y: number, w: number, h: number) => {
+      const kind = h < 120 ? pick(['vent', 'switches', 'locker'] as const) : pick(['locker', 'locker', 'vent', 'switches', 'sockets', 'bag', 'screen'] as const)
+      const tone = kind === 'bag' ? pick([214, 206, 226]) : 196 + rand() * 30
+      const face = g.createLinearGradient(x, y, x, y + h)
+      face.addColorStop(0, `rgb(${tone + 8},${tone + 6},${tone - 3})`)
+      face.addColorStop(1, `rgb(${tone - 12},${tone - 14},${tone - 24})`)
+      g.fillStyle = '#26262a'
+      g.fillRect(x + 1, y + 1, w - 2, h - 2)
+      g.fillStyle = face
+      g.beginPath()
+      g.roundRect(x + 5, y + 5, w - 10, h - 10, kind === 'bag' ? 22 : 7)
+      g.fill()
+      g.strokeStyle = 'rgba(255,255,255,.5)'
+      g.lineWidth = 2
+      g.beginPath()
+      g.moveTo(x + 14, y + 7)
+      g.lineTo(x + w - 14, y + 7)
+      g.stroke()
+      if (kind !== 'bag') {
+        for (const [sx, sy] of [[16, 16], [w - 16, 16], [16, h - 16], [w - 16, h - 16]] as const) {
+          g.fillStyle = '#6d6c69'
+          g.beginPath()
+          g.arc(x + sx, y + sy, 4.5, 0, 7)
+          g.fill()
+          g.fillStyle = 'rgba(255,255,255,.4)'
+          g.fillRect(x + sx - 3, y + sy - 0.8, 6, 1.6)
+        }
+      }
+      const [cx, cy] = [x + w / 2, y + h / 2]
+      if (kind === 'locker') {
+        g.fillStyle = '#55565a'
+        g.beginPath()
+        g.roundRect(cx - 26, y + h - 44, 52, 16, 6)
+        g.fill()
+        g.fillStyle = '#b9bbbf'
+        g.beginPath()
+        g.roundRect(cx - 21, y + h - 41, 42, 7, 3)
+        g.fill()
+        g.fillStyle = '#f1eee4'
+        g.fillRect(x + 32, y + 26, Math.min(104, w - 60), 26)
+        text(pick(words), x + 38, y + 45, 15, '#1b1c1f')
+        if (rand() > 0.5) {
+          g.fillStyle = pick(['#2b5ca6', '#3b4a63', '#c9a227', '#b0432f'])
+          g.fillRect(x + w - 62, y + 28, 30, 20)
+        }
+      } else if (kind === 'vent') {
+        for (let i = 0; i < Math.floor((h - 60) / 13); i++) {
+          g.fillStyle = '#1c1d20'
+          g.beginPath()
+          g.roundRect(x + 34, y + 32 + i * 13, w - 68, 6.5, 3)
+          g.fill()
+        }
+      } else if (kind === 'switches') {
+        const across = Math.max(2, Math.floor((w - 50) / 44))
+        const down = Math.max(1, Math.floor((h - 44) / 52))
+        for (let i = 0; i < across; i++) {
+          for (let j = 0; j < down; j++) {
+            const [px, py] = [x + 36 + i * 44, y + 32 + j * 52]
+            g.fillStyle = '#3a3b40'
+            g.fillRect(px, py, 26, 26)
+            g.fillStyle = '#d6d7da'
+            g.fillRect(px + 9, py + (rand() > 0.5 ? 3 : 12), 8, 11)
+            g.fillStyle = rand() > 0.82 ? '#ffb43c' : rand() > 0.4 ? '#58e07c' : '#30332f'
+            g.fillRect(px + 8, py + 31, 10, 4)
+          }
+        }
+      } else if (kind === 'sockets') {
+        for (let i = 0; i < 4; i++) {
+          const [px, py] = [x + w * (0.3 + 0.4 * (i % 2)), y + h * (0.34 + 0.34 * Math.floor(i / 2))]
+          for (const [r, c] of [[24, '#77787c'], [18, '#c4c5c8'], [12, '#1a1a1d']] as const) {
+            g.fillStyle = c
+            g.beginPath()
+            g.arc(px, py, r, 0, 7)
+            g.fill()
+          }
+        }
+      } else if (kind === 'screen') {
+        g.fillStyle = '#0c1418'
+        g.fillRect(x + 32, y + 32, w - 64, h - 84)
+        for (let i = 0; i < Math.floor((h - 110) / 17); i++) {
+          g.fillStyle = `rgba(${rand() > 0.7 ? '255,190,90' : '120,220,235'},.75)`
+          g.fillRect(x + 42, y + 44 + i * 17, (w - 90) * (0.25 + rand() * 0.75), 5)
+        }
+        text(pick(words), x + 34, y + h - 26, 15, '#1b1c1f')
+      } else {
+        g.strokeStyle = 'rgba(90,88,82,.5)'
+        g.lineWidth = 2
+        g.setLineDash([7, 5])
+        g.strokeRect(x + 22, y + 22, w - 44, h - 44)
+        g.setLineDash([])
+        g.fillStyle = '#35507d'
+        for (const s of w > 300 ? [0.25, 0.75] : [0.5]) g.fillRect(x + w * s - 11, y + 5, 22, h - 10)
+        g.fillStyle = '#ece9df'
+        g.fillRect(cx - 44, cy - 16, 88, 32)
+        text(pick(words), cx - 38, cy + 6, 15, '#1b1c1f')
+      }
+    }
+    for (let y = 8; y < H - 60; ) {
+      const h = Math.min(pick([96, 150, 208, 208, 280]), H - 8 - y)
+      const columns = h > 190 ? pick([1, 1, 2]) : pick([1, 2, 2, 3])
+      for (let i = 0; i < columns; i++) cell(8 + ((W - 16) * i) / columns, y, (W - 16) / columns, h)
+      y += h
+    }
+    for (let i = 0; i < 2600; i++) {
+      g.fillStyle = `rgba(${rand() > 0.5 ? '255,255,255' : '40,36,30'},${rand() * 0.07})`
+      g.fillRect(rand() * W, rand() * H, 1 + rand() * 2, 1 + rand() * 2)
+    }
+    // Corners of a room gather shadow.
+    for (const [x0, y0, x1, y1] of [[0, 0, 60, 0], [W, 0, W - 60, 0], [0, 0, 0, 170], [0, H, 0, H - 170]] as const) {
+      const shade = g.createLinearGradient(x0, y0, x1, y1)
+      shade.addColorStop(0, 'rgba(18,15,12,.5)')
+      shade.addColorStop(1, 'rgba(18,15,12,0)')
+      g.fillStyle = shade
+      g.fillRect(0, 0, W, H)
+    }
+  })
+}
+
+/** A crew laptop's screen: the track over the ground, and rows of readings. */
+export function laptopTexture(): THREE.CanvasTexture {
+  const rand = random(63)
+  return paint(640, 400, (g) => {
+    g.fillStyle = '#08141d'
+    g.fillRect(0, 0, 640, 400)
+    g.fillStyle = '#123247'
+    g.fillRect(0, 0, 640, 34)
+    g.font = '700 17px B612, Helvetica, Arial, sans-serif'
+    g.fillStyle = '#d9f1ff'
+    g.fillText('GROUND TRACK', 14, 23)
+    g.strokeStyle = 'rgba(120,190,220,.22)'
+    g.lineWidth = 1
+    for (let i = 0; i <= 12; i++) g.strokeRect(16 + i * 34.6, 50, 34.6, 0.01), g.strokeRect(16 + i * 34.6, 50, 0.01, 236)
+    for (let i = 0; i <= 6; i++) g.strokeRect(16, 50 + i * 39.3, 415, 0.01)
+    for (const [shift, ink] of [[0, '#ffcf6b'], [0.7, 'rgba(255,207,107,.45)'], [1.4, 'rgba(255,207,107,.25)']] as const) {
+      g.strokeStyle = ink
+      g.lineWidth = 3
+      g.beginPath()
+      for (let i = 0; i <= 80; i++) g.lineTo(16 + (i / 80) * 415, 168 + Math.sin((i / 80) * Math.PI * 2 + shift) * 86)
+      g.stroke()
+    }
+    g.fillStyle = '#fff'
+    g.beginPath()
+    g.arc(224, 168, 7, 0, 7)
+    g.fill()
+    for (let i = 0; i < 12; i++) {
+      g.fillStyle = 'rgba(150,215,240,.75)'
+      g.fillRect(452, 58 + i * 19, 40 + rand() * 60, 7)
+      g.fillStyle = rand() > 0.8 ? '#ffb43c' : '#6fe39a'
+      g.fillRect(572, 58 + i * 19, 48, 7)
+    }
+    g.strokeStyle = '#6fe39a'
+    g.lineWidth = 2
+    g.beginPath()
+    for (let i = 0; i <= 120; i++) g.lineTo(16 + i * 5, 340 + Math.sin(i * 0.33) * 14 + (rand() - 0.5) * 16)
+    g.stroke()
+  })
+}

@@ -24,7 +24,7 @@ const MAX_PREDICTION_MS = 100
 /** How quickly the view closes on the head, per second. */
 const FOLLOW_RATE = 36
 const FOLLOW_RATE_DISTANCE = 28
-/** Distance errors this small, in centimetres, would show as the window's frame trembling up close. */
+/** Distance errors this small, in centimetres, would show as the picture trembling up close. */
 const DISTANCE_SLACK = 0.45
 /** Coming home after losing the face is slow and calm. */
 const HOME_RATE = 2.4
@@ -35,7 +35,12 @@ const TURN_SLACK = 0.014
 
 /** Turns this small, in radians, are a glance around the screen or noise, and move nothing. */
 const TURN_IGNORED: Readonly<HeadTurn> = { x: 0.09, y: 0.12, tilt: 0.07 }
-const TURN_LIMIT: Readonly<HeadTurn> = { x: 0.62, y: 0.5, tilt: 0.5 }
+const TURN_LIMIT: Readonly<HeadTurn> = { x: 1, y: 0.7, tilt: 0.5 }
+/**
+ * A head can only turn so far before it loses sight of the screen, so the view gains on it: from
+ * equal speed in the middle up to twice the speed further round, half of that gain by this angle.
+ */
+const TURN_GAINS = 0.2
 /** The screen cannot tilt with the viewer, so a horizon that tips as far as their head looks like too much. */
 const TILT_SHARE = 0.6
 /** The eyes sit about this far in front of the neck, in centimetres, so turning swings them aside. */
@@ -50,7 +55,7 @@ export type HeadViewScale = {
   screen: Size
   /** 1 is life-size. Higher exaggerates movement. */
   strength: number
-  /** 1 looks as far round as the head turns. 0 leaves turning out. */
+  /** 1 is the usual amount of looking round for a turn of the head. 0 leaves turning out. */
   looking: number
 }
 
@@ -71,6 +76,9 @@ export function softLimit(value: number, limit: number): number {
 /** Lets a turn through once it is clearly more than `ignored`, without a step where it begins. */
 const clearTurn = (angle: number, ignored: number): number => angle - ignored * Math.tanh(angle / ignored)
 
+/** How far the view turns for a head turned by `angle`. */
+const lookFurther = (angle: number): number => angle * (1 + Math.abs(angle) / (Math.abs(angle) + TURN_GAINS))
+
 const AXES = ['x', 'y', 'tilt'] as const
 const STRAIGHT: Readonly<HeadTurn> = { x: 0, y: 0, tilt: 0 }
 
@@ -82,7 +90,7 @@ const turnTrack = () => new Track({ rest: 3, gain: 60, most: 45, floor: 0.12 })
 
 export class HeadView {
   status: HeadStatus = 'searching'
-  /** How far round the viewer is looking, in radians from their middle, as of the last `eyeAt`. */
+  /** How far round the view has turned, in radians from their middle, as of the last `eyeAt`. */
   readonly turn: HeadTurn = { ...STRAIGHT }
   private readonly tx = new Track({ rest: 3, gain: 8, most: 55, floor: 1 })
   private readonly ty = new Track({ rest: 3, gain: 8, most: 55, floor: 1 })
@@ -160,7 +168,8 @@ export class HeadView {
     for (const axis of AXES) {
       const share = scale.looking * (axis === 'tilt' ? TILT_SHARE : 1)
       this.holds[axis].push(turn[axis], dt)
-      const goal = softLimit(this.holds[axis].value * share, TURN_LIMIT[axis])
+      const held = this.holds[axis].value
+      const goal = softLimit((axis === 'tilt' ? held : lookFurther(held)) * share, TURN_LIMIT[axis])
       this.turn[axis] = this.glides[axis].step(goal, 0, following ? TURN_RATE : HOME_RATE, dt)
     }
     return {

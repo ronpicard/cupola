@@ -3,7 +3,7 @@
 export type Settings = {
   /** 1 follows the head as built; higher exaggerates it. */
   strength: number
-  /** How far turning and tilting the head looks round. 1 is as far as the head goes, 0 is off. */
+  /** How far turning the head, or pointing with the mouse, looks round. 1 is the usual, 0 is off. */
   looking: number
   /** Whether the station keeps moving round the Earth. */
   orbiting: boolean

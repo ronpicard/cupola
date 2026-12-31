@@ -138,7 +138,9 @@ export class Viewer {
     if (this.calm.matches) this.arrival = 1
     else if (this.state.mode !== null) this.arrival = Math.min(1, this.arrival + dt / ARRIVE_SECONDS)
     if (this.options.eye) return { eye: this.options.eye, turn, arrived: smooth(this.arrival) }
-    const { strength, looking } = this.settings
+    const { strength } = this.settings
+    // The welcome picture stays put while the mouse goes to its buttons.
+    const looking = this.state.mode === null ? 0 : this.settings.looking * smooth(this.arrival)
     const viewport = { width: this.canvas.clientWidth, height: this.canvas.clientHeight }
     const display = { width: window.screen.width, density: window.devicePixelRatio }
     const screenHeightCm = Math.max(4, viewport.height * cmPerCssPixel(viewport, this.touch, display))
@@ -146,7 +148,7 @@ export class Viewer {
     // Drift a little until the visitor takes over, and again while waiting to see a face.
     const idle = !this.calm.matches && (this.state.mode === null || (this.state.camera !== null && this.state.head === 'searching'))
     this.sway += ((idle ? 1 : 0) - this.sway) * (1 - Math.exp(-dt / 0.9))
-    const byHand = this.pointer.eyeAt(dt, screen, strength, this.sway, now)
+    const byHand = this.pointer.eyeAt(dt, screen, strength, looking, this.sway, now)
     const byHead = this.head.eyeAt(now, dt, { screenHeightCm, screen, strength, looking })
 
     const { status } = this.head
@@ -157,10 +159,7 @@ export class Viewer {
     eye.x = byHand.x + (byHead.x - byHand.x) * mix
     eye.y = byHand.y + (byHead.y - byHand.y) * mix
     eye.z = byHand.z + (byHead.z - byHand.z) * mix
-    // Only the camera can tell how the viewer holds their head.
-    turn.x = this.head.turn.x * mix
-    turn.y = this.head.turn.y * mix
-    turn.tilt = this.head.turn.tilt * mix
+    for (const axis of ['x', 'y', 'tilt'] as const) turn[axis] = this.pointer.turn[axis] + (this.head.turn[axis] - this.pointer.turn[axis]) * mix
     return { eye, turn, arrived: smooth(this.arrival) }
   }
 
@@ -237,7 +236,8 @@ export class Viewer {
     if (event.pointerType === 'mouse') {
       this.pointer.lookAt((event.clientX / window.innerWidth) * 2 - 1, 1 - (event.clientY / window.innerHeight) * 2)
     } else if (event.target === this.canvas) {
-      this.pointer.lookBy((event.movementX / window.innerWidth) * 2.4, (-event.movementY / window.innerHeight) * 2.4)
+      // A finger pulls the view along with it.
+      this.pointer.lookBy((-event.movementX / window.innerWidth) * 2.4, (event.movementY / window.innerHeight) * 2.4)
     }
   }
 

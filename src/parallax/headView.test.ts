@@ -173,11 +173,26 @@ function look(turn: { x?: number; y?: number; tilt?: number }, looking = 1, from
 
 test('turning, nodding and tilting the head look that way', () => {
   const right = look({ x: 0.4 }).turn
-  assert.ok(right.x > 0.25 && right.x < 0.4, `${right.x}`)
+  assert.ok(right.x > 0.3 && right.x < 0.6, `${right.x}`)
   assert.ok(look({ x: -0.4 }).turn.x < -0.25)
   assert.ok(look({ y: 0.35 }).turn.y > 0.15)
   assert.ok(look({ tilt: 0.4 }).turn.tilt > 0.12)
   assert.ok(Math.abs(right.y) + Math.abs(right.tilt) < 1e-6)
+})
+
+test('the further the head turns, the more the view gains on it, so the screen stays in sight', () => {
+  const small = look({ x: 0.2 }).turn.x
+  const large = look({ x: 0.6 }).turn.x
+  assert.ok(small < 0.2, `${small}`)
+  assert.ok(large > 0.75, `${large}`)
+  assert.ok(Math.abs(look({ x: -0.6 }).turn.x + large) < 1e-6)
+  // Never more than twice as fast as the head, which would feel like being flung round.
+  let last = 0
+  for (let x = 0.12; x < 0.9; x += 0.04) {
+    const now = look({ x }).turn.x
+    assert.ok(now - last < 0.04 * 2.05 && now >= last, `${now - last} for 0.04 at ${x}`)
+    last = now
+  }
 })
 
 test('a glance around the screen moves nothing, and straight ahead is however the head was held', () => {
@@ -190,7 +205,7 @@ test('a glance around the screen moves nothing, and straight ahead is however th
 test('turning can be switched off, and never swings round without end', () => {
   const off = look({ x: 0.5, y: 0.4, tilt: 0.5 }, 0)
   assert.ok(Math.hypot(off.turn.x, off.turn.y, off.turn.tilt, off.eye.x, off.eye.y) < 1e-6)
-  assert.ok(look({ x: 1.4 }, 2).turn.x < 0.7)
+  assert.ok(look({ x: 1.4 }, 2).turn.x <= 1)
 })
 
 test('a head held still in a turn gives a still picture through camera noise', () => {
@@ -256,18 +271,29 @@ test('a glide moves the same at any frame rate and matches a goal at steady spee
   assert.ok(Math.abs(glide.value - (3 + 400 / 60)) < 1e-6)
 })
 
-test('the mouse moves the eye towards the pointer, and tilt starts from how the phone is held', () => {
-  const run = (v: PointerView) => {
-    let eye = v.eyeAt(0.016, scale.screen, 1)
-    for (let i = 0; i < 200; i++) eye = v.eyeAt(0.016, scale.screen, 1)
-    return eye
-  }
+/** Lets the view settle, and says where it put the eye and how far it turned. */
+function rest(view: PointerView, looking = 1) {
+  let eye = view.eyeAt(0.016, scale.screen, 1, looking)
+  for (let i = 0; i < 200; i++) eye = view.eyeAt(0.016, scale.screen, 1, looking)
+  return { eye: { ...eye }, turn: { ...view.turn } }
+}
+
+test('the mouse looks towards the pointer and leans the other way to see further round', () => {
   const mouse = new PointerView()
   mouse.lookAt(1, -1)
-  assert.ok(run(mouse).x > 0.3 && run(mouse).y < -0.2)
+  const { eye, turn } = rest(mouse)
+  assert.ok(turn.x > 0.7 && turn.y < -0.35, JSON.stringify(turn))
+  assert.ok(eye.x < -0.2 && eye.y > 0.1, JSON.stringify(eye))
+  const still = rest(mouse, 0)
+  assert.ok(Math.abs(still.turn.x) < 1e-6 && still.eye.x < -0.2)
+  mouse.lookAt(0.2, 0)
+  assert.ok(rest(mouse).turn.x < 0.13, 'too lively near the middle')
+})
+
+test('tilting a phone starts from how it is held, and turning its right edge away looks right', () => {
   const phone = new PointerView()
   phone.tilt(45, 0)
-  assert.ok(Math.abs(run(phone).x) < 0.001)
+  assert.ok(Math.abs(rest(phone).turn.x) < 0.001)
   phone.tilt(45, 20)
-  assert.ok(run(phone).x < -0.2)
+  assert.ok(rest(phone).turn.x > 0.3 && rest(phone).eye.x < -0.2)
 })

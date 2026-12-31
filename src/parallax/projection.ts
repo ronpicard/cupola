@@ -3,8 +3,8 @@
  * origin, with the viewer's eye in front of it at positive z. Everything behind the glass has
  * negative z and anything that floats out into the room has positive z.
  *
- * The camera never turns. It sits at the eye and the view frustum is skewed so that its edges
- * always pass through the screen's edges, which is what a real window does.
+ * The camera sits at the eye and always faces square to the screen. The view frustum is skewed so
+ * that its edges pass through the screen's edges, which is what a real window does.
  */
 
 export type Vec3 = { x: number; y: number; z: number }

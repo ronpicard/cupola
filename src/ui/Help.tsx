@@ -29,8 +29,8 @@ export function Help({ touch, onClose }: { touch: boolean; onClose(): void }) {
         </header>
         <div className="card-body">
           <ul>
-            <li>Move your head to look around, as you would at a real window. Shift to one side to see further round the other, and lean in to see more all round.</li>
-            <li>Turn, nod or tilt your head to look further that way. Settings has a slider for how far, or to switch it off.</li>
+            <li>Move your head as if the station were right behind your screen. Shift to one side to see round things, and lean in to get closer to whatever you are looking at.</li>
+            <li>Turn, nod or tilt your head to look that way: out of the other windows, or round the inside of the station. Settings has a slider for how far, or to switch it off.</li>
             <li>Close one eye. The depth looks more real that way, because two eyes together can tell the screen is flat.</li>
             <li>{touch ? 'Tap or drag' : 'Click or drag'} anything that floats.</li>
             <li>If the view sits off to one side, get comfortable and recenter it.</li>
