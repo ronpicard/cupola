@@ -7,6 +7,7 @@ All notable changes to Cupola are documented in this file, following the [Keep a
 ### Changed
 
 - The welcome card is simpler: what the page is, how to use it, and why it needs your camera.
+- The welcome and help cards are now smoked glass that picks up the colors of the view behind them.
 
 ## [1.0.0] - 2026-12-31
 

@@ -1,9 +1,7 @@
 :root {
-  --paper: #f3efe5;
-  --ink: #1b1d22;
-  --navy: #17335f;
-  --navy-deep: #0f2547;
-  --rule: #cfc7b5;
+  --sand: #f3e3c4;
+  --sand-bright: #fff3da;
+  --ink: #1d1a14;
   --glass: rgb(10 12 16 / 0.72);
   --chalk: #eef1f5;
   --lamp: #ffc46b;
@@ -74,25 +72,28 @@ input[type='checkbox'] {
   transition: opacity 1.6s ease-out;
 }
 
-/* --- Cue cards: the same paper cards the crew sticks up around the window --------------------- */
+/* --- Cards: smoked glass, tinted by whatever is passing behind them ---------------------------- */
 
 .card {
-  background: var(--paper);
-  color: var(--ink);
-  color-scheme: light;
-  border: 0;
-  border-radius: 5px;
-  box-shadow: 0 2px 4px rgb(0 0 0 / 0.4), 0 18px 48px rgb(0 0 0 / 0.55);
+  background: rgb(15 16 19 / 0.88);
+  color: #fff;
+  border: 1px solid rgb(255 255 255 / 0.16);
+  border-radius: 18px;
+  box-shadow: 0 16px 50px rgb(0 0 0 / 0.35);
 }
 
-.card :focus-visible {
-  outline-color: #b3560b;
+/* Darkening what shows through keeps the words readable even over bright cloud. */
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .card {
+    background: rgb(20 20 22 / 0.24);
+    -webkit-backdrop-filter: blur(16px) brightness(0.66) saturate(1.3);
+    backdrop-filter: blur(16px) brightness(0.66) saturate(1.3);
+  }
 }
 
 .card h1 {
   margin: 0;
   padding: 20px 24px 0;
-  color: var(--navy);
   font-size: 1.75rem;
   line-height: 1.2;
 }
@@ -103,16 +104,13 @@ input[type='checkbox'] {
 
 .card h2 {
   margin: 0;
-  padding: 11px 20px;
-  background: var(--navy);
-  color: #fff;
-  border-radius: 5px 5px 0 0;
-  font-size: 1.15rem;
+  padding: 16px 24px 12px;
+  font-size: 1.25rem;
   line-height: 1.25;
 }
 
 .card-body {
-  padding: 16px 20px 18px;
+  padding: 4px 24px 22px;
 }
 
 .card p {
@@ -127,11 +125,11 @@ input[type='checkbox'] {
 .card .small {
   margin-top: 14px;
   font-size: 0.82rem;
-  color: #555049;
+  color: rgb(255 255 255 / 0.82);
 }
 
 .card a:not(.button) {
-  color: var(--navy);
+  color: var(--sand);
 }
 
 .welcome {
@@ -162,7 +160,7 @@ input[type='checkbox'] {
 }
 
 .how .icon {
-  color: var(--navy);
+  color: var(--lamp);
 }
 
 .button {
@@ -173,15 +171,15 @@ input[type='checkbox'] {
   min-height: 48px;
   margin-top: 20px;
   border: 0;
-  border-radius: 4px;
-  background: var(--navy);
-  color: #fff;
+  border-radius: 11px;
+  background: var(--sand);
+  color: var(--ink);
   font-weight: 700;
   text-decoration: none;
 }
 
 .button:hover {
-  background: var(--navy-deep);
+  background: var(--sand-bright);
 }
 
 .instead {
@@ -190,7 +188,6 @@ input[type='checkbox'] {
   margin-top: 2px;
   border: 0;
   background: none;
-  color: var(--navy);
   font-size: 0.92rem;
 }
 
@@ -202,8 +199,19 @@ input[type='checkbox'] {
 
 .help {
   width: min(33rem, calc(100vw - 32px));
-  max-height: calc(100dvh - 32px);
+  max-height: none;
   padding: 0;
+  overflow: hidden;
+}
+
+/* Only the text scrolls, so the close button is always in reach. */
+.help-sheet {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 34px);
+}
+
+.help .card-body {
   overflow: auto;
 }
 
@@ -212,12 +220,9 @@ input[type='checkbox'] {
 }
 
 .help header {
-  position: sticky;
-  top: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: var(--navy);
 }
 
 .card-close {
@@ -225,9 +230,9 @@ input[type='checkbox'] {
   place-items: center;
   width: 46px;
   height: 46px;
+  margin-right: 6px;
   border: 0;
   background: none;
-  color: #fff;
 }
 
 .card-close:focus-visible {
@@ -249,7 +254,7 @@ input[type='checkbox'] {
   gap: 6px;
   margin: 16px 0 0;
   padding-top: 14px;
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid rgb(255 255 255 / 0.18);
 }
 
 .keys div {
