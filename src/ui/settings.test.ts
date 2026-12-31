@@ -5,8 +5,12 @@ import { MOMENTS, readOptions } from './options.ts'
 import { momentAt } from '../world/orbit.ts'
 
 test('saved settings survive a round trip', () => {
-  const chosen = { strength: 1.6, orbiting: false, showCamera: true }
+  const chosen = { strength: 1.6, looking: 0, orbiting: false, showCamera: true }
   assert.deepEqual(parseSettings(JSON.stringify(chosen)), chosen)
+})
+
+test('settings saved before turning was followed keep it on', () => {
+  assert.deepEqual(parseSettings('{"strength":0.7,"orbiting":false,"showCamera":true}'), { strength: 0.7, looking: 1, orbiting: false, showCamera: true })
 })
 
 test('missing or damaged settings fall back to the defaults', () => {
@@ -16,6 +20,7 @@ test('missing or damaged settings fall back to the defaults', () => {
 test('movement strength stays in range', () => {
   assert.equal(parseSettings('{"strength":90}').strength, 2)
   assert.equal(parseSettings('{"strength":-4}').strength, 0.5)
+  assert.equal(parseSettings('{"looking":-4}').looking, 0)
 })
 
 test('each named moment starts in that part of the orbit', () => {

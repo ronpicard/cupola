@@ -97,6 +97,35 @@ export function orbitAt(lap: number): OrbitState {
   }
 }
 
+/** Which way someone at the window looks: right, up and back, as directions seen from the window itself. */
+export type Facing = { right: V3; up: V3; back: V3 }
+
+/** `x` turns to the right, `y` upwards, and `tilt` tips towards the right shoulder, in radians. */
+export function facing({ x, y, tilt }: { x: number; y: number; tilt: number }): Facing {
+  const [cx, sx, cy, sy, ct, st] = [Math.cos(x), Math.sin(x), Math.cos(y), Math.sin(y), Math.cos(tilt), Math.sin(tilt)]
+  const back: V3 = [-sx * cy, -sy, cx * cy]
+  const level: V3 = [cx, 0, sx]
+  const upright = cross(back, level)
+  return { right: add(scale(level, ct), scale(upright, -st)), up: add(scale(upright, ct), scale(level, st)), back }
+}
+
+/** The same place and time with the window swung round. */
+export function swing(state: OrbitState, to: Facing): OrbitState {
+  const { right, up, back, sun } = state
+  const inEarth = (v: V3) => add(add(scale(right, v[0]), scale(up, v[1])), scale(back, v[2]))
+  const [r, u, b] = [inEarth(to.right), inEarth(to.up), inEarth(to.back)]
+  return { ...state, right: r, up: u, back: b, sunInWindow: [dot(sun, r), dot(sun, u), dot(sun, b)] }
+}
+
+/** 0 with the Earth or its edge in the middle of the view, up to 1 with nothing there but space. `gaze` is a unit direction. */
+export function spaceAhead(position: V3, gaze: V3): number {
+  const distance = Math.hypot(...position)
+  // How far the gaze and the Earth's edge are from straight down, in radians.
+  const fromNadir = Math.acos(Math.max(-1, Math.min(1, -dot(position, gaze) / distance)))
+  const t = Math.max(0, Math.min(1, (fromNadir - Math.asin(1 / distance) - 0.12) / 0.5))
+  return t * t * (3 - 2 * t)
+}
+
 /** First point where a ray from `origin` meets the unit sphere, or null when it misses. */
 export function hitEarth(origin: V3, direction: V3): V3 | null {
   const b = dot(origin, direction)

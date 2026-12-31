@@ -21,7 +21,7 @@ function statusLine(state: ViewerState, touch: boolean, fresh: boolean): string 
     if (state.head === 'searching') return 'Looking for your face'
     if (state.head === 'calibrating') return 'Hold still for a moment'
     if (state.head === 'lost') return 'Your face is out of view'
-    return fresh ? 'Move your head to look around. Lean in to see more' : null
+    return fresh ? 'Move, turn or tilt your head to look around. Lean in to see more' : null
   }
   if (state.mode !== 'pointer' || !fresh) return null
   if (!touch) return 'Move the mouse to look around. Scroll to lean in'

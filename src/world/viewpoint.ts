@@ -1,10 +1,12 @@
 /**
  * Places the viewer and their screen in the cabin. The welcome picture looks across the whole
  * module. From there the viewer floats up to the round window once, and the screen becomes its pane:
- * fixed in the station, at one scale, so nothing but the viewer's own head ever moves the view.
+ * fixed on the screen, at one scale, so nothing but the viewer's own head ever moves the view.
+ * Turning the head swings the world outside round their eye and leaves the pane and its frame alone.
  */
 
 import { softLimit } from '../parallax/headView.ts'
+import type { HeadTurn } from '../parallax/eyes.ts'
 import type { Size, Vec3 } from '../parallax/projection.ts'
 import { INNER, INNER_Z, OPENING, OUTER, OUTER_Z, PANE_Z } from './cabin.ts'
 
@@ -12,6 +14,8 @@ import { INNER, INNER_Z, OPENING, OUTER, OUTER_Z, PANE_Z } from './cabin.ts'
 export type Stance = {
   /** The eye from the middle of the screen, in the units `screenInWorld` measures the screen in. */
   eye: Vec3
+  /** How far round they are looking. */
+  turn: Readonly<HeadTurn>
   /** 0 is the welcome picture, 1 is at the window. */
   arrived: number
 }
@@ -26,7 +30,7 @@ const WALL_ROOM = 0.14
 
 const mix = (a: number, b: number, t: number) => a + (b - a) * t
 
-export function outlookFrom({ eye, arrived }: Readonly<Stance>, screen: Size): Outlook {
+export function outlookFrom({ eye, arrived }: Readonly<Pick<Stance, 'eye' | 'arrived'>>, screen: Size): Outlook {
   // Shrinking by a steady share, rather than a steady amount, keeps the approach even.
   const scale = Math.pow(PANE_REACH / (Math.max(screen.width, screen.height) / 2), arrived)
   const glass = { x: 0, y: 0, z: mix(0, PANE_Z, arrived) }

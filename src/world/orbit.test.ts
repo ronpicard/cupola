@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ALTITUDE, cross, dot, hitEarth, latLon, momentAt, orbitAt, sunlightAt, type V3 } from './orbit.ts'
+import { ALTITUDE, cross, dot, facing, hitEarth, latLon, momentAt, orbitAt, spaceAhead, sunlightAt, swing, type V3 } from './orbit.ts'
 import { placeName } from './places.ts'
 
 const near = (a: number, b: number, e = 1e-9) => assert.ok(Math.abs(a - b) < e, `${a} is not ${b}`)
@@ -48,4 +48,29 @@ test('names moments and places', () => {
   assert.equal(placeName(27.5, 30), 'Egypt and the Nile')
   assert.equal(placeName(36, 139), 'Japan')
   assert.equal(placeName(-20, 179), 'the South Pacific')
+})
+
+test('looking round turns the view the way the head goes, and keeps it a rotation', () => {
+  const s = orbitAt(0.14)
+  const seen = swing(s, facing({ x: 0.5, y: -0.3, tilt: 0.4 }))
+  for (const v of [seen.right, seen.up, seen.back, seen.sunInWindow]) near(Math.hypot(...v), 1)
+  near(dot(seen.right, seen.up), 0)
+  near(dot(cross(seen.right, seen.up), seen.back), 1)
+  const ahead = (turn: { x?: number; y?: number; tilt?: number }) => {
+    const { back, up } = swing(s, facing({ x: 0, y: 0, tilt: 0, ...turn }))
+    return { across: -dot(back, s.right), upward: -dot(back, s.up), lean: dot(up, s.right) }
+  }
+  near(ahead({ x: 0.5 }).across, Math.sin(0.5))
+  near(ahead({ y: 0.3 }).upward, Math.sin(0.3))
+  near(ahead({ tilt: 0.4 }).lean, Math.sin(0.4))
+  assert.deepEqual(swing(s, facing({ x: 0, y: 0, tilt: 0 })).position, s.position)
+})
+
+test('stars come out only when looking away from the Earth', () => {
+  const { position } = orbitAt(0.25)
+  const out: V3 = [position[0] / (1 + ALTITUDE), position[1] / (1 + ALTITUDE), position[2] / (1 + ALTITUDE)]
+  assert.equal(spaceAhead(position, [-out[0], -out[1], -out[2]]), 0)
+  assert.equal(spaceAhead(position, out), 1)
+  const s = orbitAt(0.25)
+  assert.equal(spaceAhead(position, [-s.back[0], -s.back[1], -s.back[2]]), 0)
 })

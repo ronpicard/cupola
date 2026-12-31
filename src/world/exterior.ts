@@ -8,14 +8,15 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { ASTRONAUT_HEIGHT, createAstronaut, type Astronaut } from './astronaut.ts'
 import { PANE_Z } from './cabin.ts'
+import type { V3 } from './orbit.ts'
 import { blanketTexture, solarTexture } from './textures.ts'
 
 export type Exterior = {
   group: THREE.Group
   /** Hands over the astronaut model once it has loaded. */
   setAstronaut(source: THREE.Object3D): void
-  /** `daylight` runs from 0 on the night side to 1. */
-  update(time: number, sun: THREE.Vector3, daylight: number): void
+  /** `sun` is its direction from the window, and `daylight` runs from 0 on the night side to 1. */
+  update(time: number, sun: V3, daylight: number): void
   dispose(): void
 }
 
@@ -74,7 +75,7 @@ export function createExterior(): Exterior {
     truss.position.set(-9.5, 6.3, -23)
     truss.rotation.set(0.12, 0.5, -0.1)
     group.add(truss)
-    const [from, to] = [-27, 21]
+    const [from, to] = [-57, 21]
     const corner = 0.55
     const struts: [THREE.Vector3, THREE.Vector3][] = []
     for (const [y, z] of [[corner, corner], [corner, -corner], [-corner, corner], [-corner, -corner]] as const) struts.push([v(from, y, z), v(to, y, z)])
@@ -115,7 +116,7 @@ export function createExterior(): Exterior {
       for (const piece of pieces) piece.dispose()
       return [joined, material] as const
     })
-    for (const x of [-21.5, -16, -7.6, -2.4, 6.8]) {
+    for (const x of [-53.5, -48, -37.5, -32, -21.5, -16, -7.6, -2.4, 6.8]) {
       const wing = new THREE.Group()
       wing.position.x = x
       truss.add(wing)
@@ -131,7 +132,7 @@ export function createExterior(): Exterior {
       band.rotation.x = Math.PI / 2
     }
     // White radiators hang between the wings.
-    for (const x of [-11.8, -5, 2.2]) {
+    for (const x of [-42.7, -26.7, -11.8, -5, 2.2]) {
       const radiator = add(new THREE.BoxGeometry(2.6, 5.2, 0.06), plain, truss)
       radiator.position.set(x, -3.2, 0.7)
       radiator.rotation.x = 0.5
@@ -202,6 +203,19 @@ export function createExterior(): Exterior {
       }
       const a = Math.PI + 0.1
       tube(v(7.7 + Math.cos(a) * 1.53, Math.sin(a) * 1.53, z - 0.55), v(7.7 + Math.cos(a) * 1.53, Math.sin(a) * 1.53, z + 0.55), 0.024, gold, module, 8)
+    }
+    // A freighter is docked at its far end, for those who look right round over their shoulder.
+    tube(v(7.7, 0, 9.6), v(7.7, 0, 9.95), 0.62, dark, module, 40)
+    hull(v(7.7, 0, 9.95), v(7.7, 0, 13.6), 1.05, 2)
+    tube(v(7.7, 0, 13.6), v(7.7, 0, 14.9), 0.95, foil, module, 40)
+    for (const side of [1, -1]) {
+      tube(v(7.7, side * 0.9, 14.3), v(7.7, side * 1.5, 14.3), 0.05, gold, module, 8)
+      const fan = add(new THREE.CircleGeometry(1.9, 10), panel, module)
+      const hoop = add(new THREE.TorusGeometry(1.9, 0.04, 6, 10), gold, module)
+      for (const part of [fan, hoop]) {
+        part.position.set(7.7, side * 3.4, 14.3)
+        part.rotation.y = -Math.PI / 2 - 0.5
+      }
     }
     // The other hangs down to hold the arm's porch.
     tube(node, v(7.7, -1.75, 0), 0.95, dark, module, 40)
@@ -339,7 +353,7 @@ export function createExterior(): Exterior {
       cargo.rotation.set(0.5 + Math.sin(t * 0.06) * 0.03, 0.75, 0.12 + Math.sin(t * 0.09) * 0.02)
       satellite.rotation.set(t * 0.05 + 0.4, t * 0.09 + 0.6, 0.5)
       // Solar wings turn about their masts to follow the sun, as far as they can.
-      const toSun = Math.atan2(sun.x, sun.z) - 0.5
+      const toSun = Math.atan2(sun[0], sun[2]) - 0.5
       for (const wing of wings) wing.rotation.y = Math.max(-0.95, Math.min(0.95, Math.atan(Math.tan(toSun)))) * 0.8 + 0.25
     },
     dispose() {

@@ -48,6 +48,16 @@ test('tilting or turning the head about the eyes does not read as moving', () =>
   }
 })
 
+test('reads which way the head is turned and tipped', () => {
+  const held = (angles: { roll?: number; yaw?: number }, x = 0) => locate(seen(x, 0, 60, angles))!.turn
+  near(held({}).x, 0, 0.01)
+  near(held({}).tilt, 0, 0.01)
+  // The tracker sees the viewer's right as its own left, so a turn to their right is a negative yaw.
+  near(held({ yaw: -0.4 }).x, 0.4, 0.01)
+  near(held({ roll: 0.4 }).tilt, 0.4, 0.01)
+  near(held({ roll: -0.3, yaw: 0.3 }).tilt, -0.3, 0.02)
+})
+
 test('works for portrait phone frames', () => {
   near(locate(seen(2, 4, 35, { w: 480, h: 640 }))!.position.z, 35, 0.01)
 })

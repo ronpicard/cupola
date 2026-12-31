@@ -2,7 +2,7 @@
 
 import * as THREE from 'three'
 import type { OrbitState, V3 } from './orbit.ts'
-import { ALTITUDE, dot, hitEarth, scale } from './orbit.ts'
+import { ALTITUDE, add, dot, hitEarth, scale } from './orbit.ts'
 import { EARTH_FRAGMENT, EARTH_VERTEX, STAR_FRAGMENT, STAR_VERTEX } from './earthShader.ts'
 import { createNoiseTexture } from './textures.ts'
 
@@ -14,7 +14,11 @@ const asset = (path: string) => `${import.meta.env.BASE_URL}${path}`
 export type Earth = {
   /** Add to the main scene; draws behind everything. */
   objects: THREE.Object3D[]
-  update(state: OrbitState, camera: THREE.PerspectiveCamera, time: number, pixelScale: number): void
+  /**
+   * `seen` is `state` swung round to where the viewer looks. The light goes by `state`, so it holds steady.
+   * `space` is how much of the view has turned to empty space, from 0 to 1.
+   */
+  update(state: OrbitState, seen: OrbitState, space: number, camera: THREE.PerspectiveCamera, time: number, pixelScale: number): void
   /** 0 to 1: how bright the ground in view is. Drives exposure and light coming in. */
   daylight: number
   /** Loads the starter maps, then resolves. */
@@ -23,6 +27,8 @@ export type Earth = {
   sharpen(size: MapSize): Promise<void>
   dispose(): void
 }
+
+const STARS_BY_DAY = 0.8
 
 function blackbody(bv: number): [number, number, number] {
   // Colour index to a soft tint: blue-white through white to amber.
@@ -150,9 +156,9 @@ export function createEarth(renderer: THREE.WebGLRenderer, viewSteps: number): E
   const earth: Earth = {
     objects: [planet, stars],
     daylight: 0,
-    update(state, camera, time, pixelScale) {
+    update(state, seen, space, camera, time, pixelScale) {
       uniforms.uInverseProjection.value.copy(camera.projectionMatrixInverse)
-      const { right: r, up: u, back: k } = state
+      const { right: r, up: u, back: k } = seen
       uniforms.uWindowToEarth.value.set(r[0], u[0], k[0], r[1], u[1], k[1], r[2], u[2], k[2])
       uniforms.uOrigin.value.set(...(state.position as [number, number, number]))
       uniforms.uSun.value.set(...(state.sun as [number, number, number]))
@@ -160,15 +166,16 @@ export function createEarth(renderer: THREE.WebGLRenderer, viewSteps: number): E
       uniforms.uTime.value = time
 
       // Brightness of the patch of ground below the middle of the window and just beyond it.
-      const ahead: V3 = scale(k, -1)
-      const below: V3 = [ahead[0] - u[0] * 0.3, ahead[1] - u[1] * 0.3, ahead[2] - u[2] * 0.3]
+      const ahead: V3 = scale(state.back, -1)
+      const below = add(ahead, scale(state.up, -0.3))
       const n = Math.hypot(...below)
       const near = hitEarth(state.position, scale(below, 1 / n))
       const far = hitEarth(state.position, ahead)
       const lit = (p: V3 | null) => (p ? Math.max(0, Math.min(1, (dot(p, state.sun) + 0.06) / 0.5)) : 0)
       earth.daylight = (lit(near) + lit(far)) / 2
 
-      uniforms.uStars.value = Math.max(0.0, 1 - earth.daylight * 5)
+      // Stars drown in the glare of the lit ground, until the viewer looks away from it.
+      uniforms.uStars.value = Math.max(space * STARS_BY_DAY, 1 - earth.daylight * 5)
       uniforms.uCityLights.value = 1
       uniforms.uAurora.value = 1
 

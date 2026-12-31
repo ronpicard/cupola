@@ -54,6 +54,7 @@ export class Viewer {
   private readonly head = new HeadView()
   private readonly pointer = new PointerView()
   private readonly eye: Vec3 = { x: 0, y: 0, z: 1 }
+  private readonly turn = { x: 0, y: 0, tilt: 0 }
   private engine: Engine | null = null
   private tracker: FaceTracker | null = null
   private settings: Settings
@@ -133,11 +134,11 @@ export class Viewer {
   // --- Where the eye is ------------------------------------------------------------------------
 
   private stanceAt(now: number, dt: number, screen: Size): Stance {
-    const { eye } = this
+    const { eye, turn } = this
     if (this.calm.matches) this.arrival = 1
     else if (this.state.mode !== null) this.arrival = Math.min(1, this.arrival + dt / ARRIVE_SECONDS)
-    if (this.options.eye) return { eye: this.options.eye, arrived: smooth(this.arrival) }
-    const { strength } = this.settings
+    if (this.options.eye) return { eye: this.options.eye, turn, arrived: smooth(this.arrival) }
+    const { strength, looking } = this.settings
     const viewport = { width: this.canvas.clientWidth, height: this.canvas.clientHeight }
     const display = { width: window.screen.width, density: window.devicePixelRatio }
     const screenHeightCm = Math.max(4, viewport.height * cmPerCssPixel(viewport, this.touch, display))
@@ -146,7 +147,7 @@ export class Viewer {
     const idle = !this.calm.matches && (this.state.mode === null || (this.state.camera !== null && this.state.head === 'searching'))
     this.sway += ((idle ? 1 : 0) - this.sway) * (1 - Math.exp(-dt / 0.9))
     const byHand = this.pointer.eyeAt(dt, screen, strength, this.sway, now)
-    const byHead = this.head.eyeAt(now, dt, { screenHeightCm, screen, strength })
+    const byHead = this.head.eyeAt(now, dt, { screenHeightCm, screen, strength, looking })
 
     const { status } = this.head
     this.set({ head: status })
@@ -156,7 +157,11 @@ export class Viewer {
     eye.x = byHand.x + (byHead.x - byHand.x) * mix
     eye.y = byHand.y + (byHead.y - byHand.y) * mix
     eye.z = byHand.z + (byHead.z - byHand.z) * mix
-    return { eye, arrived: smooth(this.arrival) }
+    // Only the camera can tell how the viewer holds their head.
+    turn.x = this.head.turn.x * mix
+    turn.y = this.head.turn.y * mix
+    turn.tilt = this.head.turn.tilt * mix
+    return { eye, turn, arrived: smooth(this.arrival) }
   }
 
   // --- Ways to look around ---------------------------------------------------------------------
@@ -169,7 +174,7 @@ export class Viewer {
     const tracker = new FaceTracker(this.video, {
       onStage: (camera) => this.tracker === tracker && this.set({ camera }),
       onEyes: (eyes, time) => {
-        this.head.sample(eyes?.position ?? null, time)
+        this.head.sample(eyes?.position ?? null, time, eyes?.turn)
         this.onEyes?.(eyes)
       },
       onEnded: (problem) => this.closeCamera(problem),

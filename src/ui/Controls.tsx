@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Viewer, ViewerState } from '../Viewer.ts'
 import { Icon, type IconName } from './icons.tsx'
-import { STRENGTH, type Settings } from './settings.ts'
+import { LOOKING, STRENGTH, type Settings } from './settings.ts'
 
 type Props = {
   viewer: Viewer
@@ -58,6 +58,18 @@ export function Controls({ viewer, state, settings, hidden, fullscreen, onSettin
               onChange={(event) => onSettings({ strength: event.target.valueAsNumber })}
             />
           </label>
+          {state.camera && (
+            <label className="field">
+              <span>Turn and tilt</span>
+              <input
+                type="range"
+                {...LOOKING}
+                value={settings.looking}
+                aria-valuetext={settings.looking ? `${Math.round(settings.looking * 100)} percent` : 'off'}
+                onChange={(event) => onSettings({ looking: event.target.valueAsNumber })}
+              />
+            </label>
+          )}
           <label className="check">
             <input type="checkbox" checked={settings.orbiting} onChange={(event) => onSettings({ orbiting: event.target.checked })} />
             <span>Keep orbiting</span>

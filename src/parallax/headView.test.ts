@@ -5,7 +5,7 @@ import { Glide, Hold, Track } from './motion.ts'
 import { PointerView } from './pointerView.ts'
 import { NEUTRAL_DISTANCE } from './projection.ts'
 
-const scale: HeadViewScale = { screenHeightCm: 20, screen: { width: 2, height: 1.2 }, strength: 1 }
+const scale: HeadViewScale = { screenHeightCm: 20, screen: { width: 2, height: 1.2 }, strength: 1, looking: 1 }
 const FRAME = 1000 / 30
 
 /** Seeded noise so a failure is always the same failure. */
@@ -155,6 +155,55 @@ test('a quick move that stops does not swing past where the head is', () => {
   }
   assert.ok(farthest < 8 * 1.08, `went ${farthest.toFixed(2)} cm across for 8`)
   assert.ok(60 - closest < 15 * 1.08, `leaned in ${(60 - closest).toFixed(2)} cm for 15`)
+})
+
+/** Holds the head at one place and turn for two seconds, and says what the view makes of it. */
+function look(turn: { x?: number; y?: number; tilt?: number }, looking = 1, from = {}) {
+  const straight = { x: 0, y: 0, tilt: 0, ...from }
+  const view = new HeadView()
+  let t = 1000
+  for (; view.status !== 'tracking'; t += FRAME) view.sample({ x: 0, y: 0, z: 60 }, t, straight)
+  let eye = view.eyeAt(t, 0.01, { ...scale, looking })
+  for (const end = t + 2000; t < end; t += FRAME) {
+    view.sample({ x: 0, y: 0, z: 60 }, t, { ...straight, ...turn })
+    for (let i = 0; i < 2; i++) eye = view.eyeAt(t + (i * FRAME) / 2, FRAME / 2000, { ...scale, looking })
+  }
+  return { eye: { ...eye }, turn: { ...view.turn } }
+}
+
+test('turning, nodding and tilting the head look that way', () => {
+  const right = look({ x: 0.4 }).turn
+  assert.ok(right.x > 0.25 && right.x < 0.4, `${right.x}`)
+  assert.ok(look({ x: -0.4 }).turn.x < -0.25)
+  assert.ok(look({ y: 0.35 }).turn.y > 0.15)
+  assert.ok(look({ tilt: 0.4 }).turn.tilt > 0.12)
+  assert.ok(Math.abs(right.y) + Math.abs(right.tilt) < 1e-6)
+})
+
+test('a glance around the screen moves nothing, and straight ahead is however the head was held', () => {
+  const glance = look({ x: 0.05, y: 0.06, tilt: 0.04 }).turn
+  assert.ok(Math.hypot(glance.x, glance.y, glance.tilt) < 0.02, JSON.stringify(glance))
+  const slouched = look({}, 1, { x: 0.2, y: -0.3, tilt: 0.1 }).turn
+  assert.ok(Math.hypot(slouched.x, slouched.y, slouched.tilt) < 1e-6)
+})
+
+test('turning can be switched off, and never swings round without end', () => {
+  const off = look({ x: 0.5, y: 0.4, tilt: 0.5 }, 0)
+  assert.ok(Math.hypot(off.turn.x, off.turn.y, off.turn.tilt, off.eye.x, off.eye.y) < 1e-6)
+  assert.ok(look({ x: 1.4 }, 2).turn.x < 0.7)
+})
+
+test('a head held still in a turn gives a still picture through camera noise', () => {
+  const { view, t } = calibrated(0, 0, 60)
+  const n = noise(11)
+  const seen: number[] = []
+  for (let at = t; at < t + 5000; at += FRAME) {
+    view.sample({ x: 0, y: 0, z: 60 }, at, { x: 0.3 + n() * 0.01, y: n() * 0.01, tilt: 0.2 + n() * 0.004 })
+    view.eyeAt(at + 10, FRAME / 1000, scale)
+    if (at > t + 2000) seen.push(view.turn.x)
+  }
+  // Under a quarter of a degree.
+  assert.ok(Math.max(...seen) - Math.min(...seen) < 0.0045, `${Math.max(...seen) - Math.min(...seen)}`)
 })
 
 test('recentring takes the new position as the middle', () => {

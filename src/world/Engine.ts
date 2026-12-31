@@ -16,7 +16,7 @@ import { createEarth } from './earth.ts'
 import { createExterior } from './exterior.ts'
 import { createFloaters } from './floaters.ts'
 import { nudge, step, type Body, type Held, type Room } from './floatPhysics.ts'
-import { hitEarth, latLon, momentAt, orbitAt, scale, sunlightAt, type OrbitMoment } from './orbit.ts'
+import { facing, hitEarth, latLon, momentAt, orbitAt, scale, spaceAhead, sunlightAt, swing, type Facing, type OrbitMoment, type OrbitState } from './orbit.ts'
 import { placeName } from './places.ts'
 import { FrameWatch, QUALITY } from './quality.ts'
 import { outlookFrom, type Outlook, type Stance } from './viewpoint.ts'
@@ -87,6 +87,8 @@ export class Engine {
 
   private readonly cupola = createCupola()
   private readonly exterior = createExterior()
+  /** Holds the station, so it can swing round the viewer's eye. */
+  private readonly outside = new THREE.Group()
   private readonly floaters
   private readonly earth
 
@@ -145,7 +147,8 @@ export class Engine {
     this.earth = createEarth(this.renderer, options.touch ? 11 : 16)
     this.camera.matrixAutoUpdate = true
 
-    this.scene.add(this.cupola.group, this.exterior.group, this.floaters.group, ...this.earth.objects)
+    this.outside.add(this.exterior.group)
+    this.scene.add(this.cupola.group, this.outside, this.floaters.group, ...this.earth.objects)
     for (const drop of this.floaters.water) this.waterScene.add(drop)
     this.addLights()
 
@@ -333,11 +336,15 @@ export class Engine {
     } else if (this.moving) this.lapValue += dt / LAP_SECONDS
     const orbit = orbitAt(this.lapValue)
 
-    this.aim(this.options.stance(now, dt, this.screen))
-    this.light(orbit, dt)
-    this.earth.update(orbit, this.camera, time, this.renderer.getPixelRatio())
+    const stance = this.options.stance(now, dt, this.screen)
+    this.aim(stance)
+    const look = facing(stance.turn)
+    this.turnOutside(look)
+    const seen = swing(orbit, look)
+    this.light(seen, dt)
+    this.earth.update(orbit, seen, this.spaceIn(seen), this.camera, time, this.renderer.getPixelRatio())
     this.simulate(time, dt)
-    this.exterior.update(time, this.sun.position, this.earth.daylight)
+    this.exterior.update(time, orbit.sunInWindow, this.earth.daylight)
 
     const { renderer, scene, camera } = this
     // Once at low resolution for the droplets to bend, then for real.
@@ -383,6 +390,21 @@ export class Engine {
     this.camera.projectionMatrix.makePerspective(f.left, f.right, f.top, f.bottom, NEAR, FAR)
     this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert()
     this.camera.updateMatrixWorld()
+  }
+
+  /** Swings the station about the viewer's eye, which moves it across the view and nothing else. */
+  private turnOutside({ right, up, back }: Facing): void {
+    const { quaternion, position } = this.outside
+    // The axes say where the viewer looks. The station goes the opposite way.
+    quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(...right), new THREE.Vector3(...up), new THREE.Vector3(...back))).invert()
+    position.copy(this.camera.position).applyQuaternion(quaternion).negate().add(this.camera.position)
+  }
+
+  /** How much of the view is empty space, going by what is behind the middle of the glass. */
+  private spaceIn({ position, right, up, back }: OrbitState): number {
+    const gaze = new THREE.Vector3().copy(this.outlook.glass).sub(this.camera.position).normalize()
+    const at = (i: 0 | 1 | 2) => right[i] * gaze.x + up[i] * gaze.y + back[i] * gaze.z
+    return spaceAhead(position, [at(0), at(1), at(2)])
   }
 
   private light(orbit: ReturnType<typeof orbitAt>, dt: number): void {
