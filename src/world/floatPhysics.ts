@@ -64,7 +64,31 @@ export type Room = {
 
 export type Held = { body: Body; target: Vec3 }
 
-export function step(bodies: readonly Body[], room: Room, held: Held | null, time: number, dt: number): void {
+/** Things part around the viewer's head from this far ahead and this far to each side. */
+const HEAD_AHEAD = 0.36
+const HEAD_ASIDE = 0.2
+
+/** Slides an object off to the side of the viewer's head, so it never passes through their view. */
+function makeWay(b: Body, eye: Vec3): void {
+  const ahead = (b.position.z - eye.z) / (HEAD_AHEAD + b.radius)
+  if (Math.abs(ahead) >= 1) return
+  const clear = (HEAD_ASIDE + b.radius) * Math.sqrt(1 - ahead * ahead)
+  const dx = b.position.x - eye.x
+  const dy = b.position.y - eye.y
+  const aside = Math.hypot(dx, dy)
+  if (aside >= clear) return
+  // Dead ahead there is no side to prefer, so go down, out of the way of the view.
+  const [nx, ny] = aside > 1e-6 ? [dx / aside, dy / aside] : [0, -1]
+  b.position.x = eye.x + nx * clear
+  b.position.y = eye.y + ny * clear
+  const into = b.velocity.x * nx + b.velocity.y * ny
+  if (into < 0) {
+    b.velocity.x -= nx * into
+    b.velocity.y -= ny * into
+  }
+}
+
+export function step(bodies: readonly Body[], room: Room, held: Held | null, time: number, dt: number, eye?: Vec3): void {
   for (const b of bodies) {
     const v = b.velocity
     if (held?.body === b) {
@@ -99,6 +123,7 @@ export function step(bodies: readonly Body[], room: Room, held: Held | null, tim
       b.spin.z *= k
     }
     turn(b, dt)
+    if (eye && held?.body !== b) makeWay(b, eye)
 
     if (b.position.z < room.minZ + b.radius) {
       b.position.z = room.minZ + b.radius

@@ -1,4 +1,4 @@
-/** Wraps MediaPipe's face landmarker down to the one thing we need: where the eyes are. */
+/** Wraps MediaPipe's face landmarker down to what we need: where the eyes are and which way the head faces. */
 
 import { FaceLandmarker } from '@mediapipe/tasks-vision'
 import { estimateEyes, type EyeEstimate } from '../parallax/eyes.ts'

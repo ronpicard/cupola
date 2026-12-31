@@ -13,6 +13,7 @@ import type { Options } from './ui/options.ts'
 import type { Settings } from './ui/settings.ts'
 import { CabinSound } from './ui/sound.ts'
 import { Engine, type EngineReport } from './world/Engine.ts'
+import type { Stance } from './world/viewpoint.ts'
 
 export type ViewerState = {
   /** The first picture is ready to show. */
@@ -50,6 +51,7 @@ export class Viewer {
   private readonly head = new HeadView()
   private readonly pointer = new PointerView()
   private readonly eye: Vec3 = { x: 0, y: 0, z: 1 }
+  private readonly turn = { x: 0, y: 0 }
   private engine: Engine | null = null
   private tracker: FaceTracker | null = null
   private settings: Settings
@@ -81,7 +83,7 @@ export class Viewer {
         startLap: options.start,
         quality: options.quality,
         touch: this.touch,
-        eye: (now, dt, screen) => this.eyeAt(now, dt, screen),
+        stance: (now, dt, screen) => this.stanceAt(now, dt, screen),
         onReport: (report) => this.set({ report }),
         onBump: (strength) => this.sound.bump(strength),
       })
@@ -126,8 +128,9 @@ export class Viewer {
 
   // --- Where the eye is ------------------------------------------------------------------------
 
-  private eyeAt(now: number, dt: number, screen: Size): Vec3 {
-    if (this.options.eye) return this.options.eye
+  private stanceAt(now: number, dt: number, screen: Size): Stance {
+    const { eye, turn } = this
+    if (this.options.eye) return { eye: this.options.eye, turn }
     const { strength } = this.settings
     const viewport = { width: this.canvas.clientWidth, height: this.canvas.clientHeight }
     const screenHeightCm = Math.max(4, viewport.height * cmPerCssPixel(viewport, this.touch))
@@ -143,10 +146,13 @@ export class Viewer {
     const following = this.tracker !== null && (status === 'tracking' || status === 'lost')
     this.follow += Math.sign((following ? 1 : 0) - this.follow) * Math.min(dt / 0.6, Math.abs((following ? 1 : 0) - this.follow))
     const mix = smooth(this.follow)
-    this.eye.x = byHand.x + (byHead.x - byHand.x) * mix
-    this.eye.y = byHand.y + (byHead.y - byHand.y) * mix
-    this.eye.z = byHand.z + (byHead.z - byHand.z) * mix
-    return this.eye
+    eye.x = byHand.x + (byHead.x - byHand.x) * mix
+    eye.y = byHand.y + (byHead.y - byHand.y) * mix
+    eye.z = byHand.z + (byHead.z - byHand.z) * mix
+    // Only the camera can tell which way the viewer faces.
+    turn.x = this.head.turn.x * mix
+    turn.y = this.head.turn.y * mix
+    return { eye, turn }
   }
 
   // --- Ways to look around ---------------------------------------------------------------------
@@ -159,7 +165,7 @@ export class Viewer {
     const tracker = new FaceTracker(this.video, {
       onStage: (camera) => this.tracker === tracker && this.set({ camera }),
       onEyes: (eyes, time) => {
-        this.head.sample(eyes?.position ?? null, time)
+        this.head.sample(eyes?.position ?? null, time, eyes?.turn)
         this.onEyes?.(eyes)
       },
       onEnded: (problem) => this.closeCamera(problem),

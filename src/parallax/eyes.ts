@@ -1,4 +1,4 @@
-/** Turns the face tracker's answer into the position of the point between the viewer's eyes. */
+/** Turns the face tracker's answer into where the viewer's eyes are and which way they face. */
 
 export type Landmark = { x: number; y: number; z: number }
 
@@ -18,11 +18,17 @@ const LEFT_EYE_INNER = 362
 const BETWEEN_EYES = { y: 2.625, z: 3.466 }
 /** MediaPipe works out the head's position for a camera that sees this much, top to bottom. */
 const FITTED_VIEW_DEGREES = 63
+/** A face off to one side of the picture is reported as turned outwards by this share of its angle. */
+const OFF_CENTRE_TURN = 0.5
 /** Focal length as a share of the frame's longer side: about a 68 degree lens, typical of webcams. */
 const FOCAL_LENGTH_RATIO = 0.741
 
+/** Which way the head faces, in radians: x to the viewer's right, y up. */
+export type HeadTurn = { x: number; y: number }
+
 export type EyeEstimate = {
   position: EyePosition
+  turn: HeadTurn
   /** Eye centres in the video frame, 0 to 1, for drawing the preview. */
   left: { x: number; y: number }
   right: { x: number; y: number }
@@ -50,10 +56,17 @@ export function estimateEyes(landmarks: readonly Landmark[], pose: readonly numb
     // A longer lens than the one assumed means the face is farther away for the same size.
     z: (-along(2) * focal) / fittedFocal,
   }
-  if (!(position.z > 0) || !Number.isFinite(position.x + position.y + position.z)) return null
+  // The third column of the pose is the way the nose points.
+  const [outX, outY, outZ] = [-pose[8]!, pose[9]!, pose[10]!]
+  const turn = {
+    x: Math.atan2(outX, outZ) - OFF_CENTRE_TURN * Math.atan2(position.x, position.z),
+    y: Math.atan2(outY, Math.hypot(outX, outZ)) - OFF_CENTRE_TURN * Math.atan2(position.y, position.z),
+  }
+  if (!(position.z > 0) || !Number.isFinite(position.x + position.y + position.z + turn.x + turn.y)) return null
 
   return {
     position,
+    turn,
     left: { x: (lo.x + li.x) / 2, y: (lo.y + li.y) / 2 },
     right: { x: (ro.x + ri.x) / 2, y: (ro.y + ri.y) / 2 },
   }

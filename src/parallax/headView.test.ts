@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { HeadView, softLimit, type HeadViewScale } from './headView.ts'
-import { Glide, Track } from './motion.ts'
+import { Glide, Hold, Track } from './motion.ts'
 import { PointerView } from './pointerView.ts'
 import { NEUTRAL_DISTANCE } from './projection.ts'
 
@@ -65,6 +65,35 @@ test('holds, then drifts home when the face leaves, and picks up again', () => {
   assert.ok(Math.abs(home.x) < 0.03, `${home.x}`)
   view.sample({ x: 1, y: 0, z: 60 }, t + 8000)
   assert.equal(view.status, 'tracking')
+})
+
+test('up close, waits much longer for a face the camera has lost', () => {
+  const { view, t } = calibrated(0, 0, 60)
+  settle(view, t, 1.5, () => ({ x: 0, y: 0, z: 34 }))
+  const waiting = settle(view, t + 1500, 6, () => null)
+  assert.ok(waiting.z < NEUTRAL_DISTANCE * 0.65, `backed away to ${waiting.z}`)
+  const home = settle(view, t + 7500, 8, () => null)
+  assert.ok(Math.abs(home.z - NEUTRAL_DISTANCE) < 0.03, `${home.z}`)
+})
+
+test('follows a turn of the head but not a glance across the screen', () => {
+  const turned = (angle: number, strength = 1) => {
+    const { view, t } = calibrated(0, 0, 60)
+    let eye = { x: 0, y: 0, z: 0 }
+    for (let at = t; at < t + 1500; at += FRAME) {
+      // Turning about the neck carries the eyes sideways too.
+      view.sample({ x: 9 * Math.sin(angle), y: 0, z: 60 }, at, { x: angle, y: 0 })
+      eye = { ...view.eyeAt(at, FRAME / 1000, { ...scale, strength }) }
+    }
+    return { eye, turn: view.turn.x }
+  }
+  assert.ok(Math.abs(turned(0.05).turn) < 0.01)
+  const right = turned(0.5)
+  assert.ok(right.turn > 0.35 && right.turn <= 0.5, `${right.turn}`)
+  // The swing of the eyes is left out: it would open the view on the wrong side.
+  assert.ok(right.eye.x < 0.3 * (9 / 20) * 1.2, `${right.eye.x}`)
+  assert.ok(Math.abs(turned(-0.5).turn + right.turn) < 1e-6)
+  assert.ok(turned(1.4, 2).turn <= 0.6)
 })
 
 test('a still head gives a still picture through camera noise', () => {
@@ -171,6 +200,19 @@ test('a track starts at the first sample, settles on a constant and learns a ste
   for (let i = 1; i < 60; i++) track.push(9 + i * 0.5, 0.05)
   assert.ok(Math.abs(track.value - (9 + 59 * 0.5)) < 0.05, `${track.value}`)
   assert.ok(Math.abs(track.velocity - 10) < 0.2, `${track.velocity}`)
+})
+
+test('a hold ignores wavering and follows a real move', () => {
+  const hold = new Hold(0.45)
+  hold.reset(50)
+  let widest = 0
+  for (let i = 0; i < 300; i++) {
+    hold.push(50 + (i % 2 ? 0.15 : -0.15), 0.033)
+    widest = Math.max(widest, Math.abs(hold.value - 50))
+  }
+  assert.ok(widest < 0.05, `wavers by ${widest}`)
+  for (let i = 0; i < 15; i++) hold.push(40, 0.033)
+  assert.ok(Math.abs(hold.value - 40) < 0.4, `${hold.value}`)
 })
 
 test('a glide moves the same at any frame rate and matches a goal at steady speed', () => {

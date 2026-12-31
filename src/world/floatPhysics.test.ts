@@ -29,6 +29,19 @@ test('nothing escapes the room, even when thrown hard', () => {
   })
 })
 
+test('things part around the viewer, and one being held does not', () => {
+  const eye = { x: 0, y: 0, z: 1.4 }
+  const loose = body({ home: { x: 0.02, y: 0, z: 0.4 }, radius: 0.05, wander: 0 })
+  const held = body({ home: { x: 0, y: 0.1, z: 0 }, radius: 0.05, wander: 0 })
+  for (let t = 0; t < 2; t += 1 / 60) {
+    eye.z = Math.max(-0.7, eye.z - 1.6 / 60)
+    step([loose, held], room, { body: held, target: { x: 0, y: 0.1, z: 0 } }, t, 1 / 60, eye)
+    const gap = Math.hypot(loose.position.x - eye.x, loose.position.y - eye.y, loose.position.z - eye.z)
+    assert.ok(gap > 0.2, `came within ${gap}`)
+  }
+  assert.ok(Math.hypot(held.position.x, held.position.y - 0.1, held.position.z) < 0.02)
+})
+
 test('a collision separates the pair and keeps total momentum', () => {
   const a = body({ home: { x: -0.2, y: 0, z: 0 }, radius: 0.05, wander: 0 })
   const b = body({ home: { x: 0.2, y: 0, z: 0 }, radius: 0.08, wander: 0 })

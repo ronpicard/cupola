@@ -1,13 +1,13 @@
 # Cupola
 
-Cupola turns your screen into a window on a space station. Turn on your camera and the page follows your head: lean left and you see round the right side of the frame, lean in and more of the Earth opens up below. A few things have drifted loose in the cabin and float out in front of the glass. Try the [live page](https://ronpicard.github.io/cupola/) on a computer or a phone.
+Cupola turns your screen into a window on a space station. Turn on your camera and the page follows your head: lean left and you see round the right side of the frame, turn your head and the view opens on the side you face, lean in and you float up to the glass until the view outside fills the screen. A few things have drifted loose in the cabin and float out in front of the glass. Try the [live page](https://ronpicard.github.io/cupola/) on a computer or a phone.
 
 ![The Earth, a waving astronaut and floating objects seen through the round window of a space station](docs/cupola.jpg)
 
 ## What you can do
 
-- Look around by moving your head, with the camera on. Closing one eye makes the depth look more real.
-- Look around without a camera by moving the mouse, using the arrow keys, tilting a phone or dragging a finger.
+- Look around by moving or turning your head, with the camera on. Lean in to reach the window. Closing one eye makes the depth look more real.
+- Look around without a camera by moving the mouse, using the arrow keys, tilting a phone or dragging a finger. Scroll to lean in.
 - Click, drag or throw anything that floats: the duck, the camera, the pen, the candy, the drill and the drops of water.
 - Drag the time of day slider through a whole orbit, from sunrise over the horizon to city lights and aurora at night. Left alone, the station goes round the Earth in nine minutes.
 - Turn on the sound of the cabin, set how strongly the view follows you, or show the camera picture to check what it sees.
@@ -22,15 +22,16 @@ Cupola turns your screen into a window on a space station. Turn on your camera a
 
 ## Your camera
 
-The video never leaves your device. Each frame is checked for the position of your eyes and then dropped. Nothing is recorded, stored or sent, and the page's security policy limits it to its own address.
+The video never leaves your device. Each frame is checked for where your eyes are and which way you face, and then dropped. Nothing is recorded, stored or sent, and the page's security policy limits it to its own address.
 
 If the view will not follow you on an Apple camera, turn off Center Stage. It keeps your face in the middle of the picture, so the page cannot tell that you moved.
 
 ## How it works
 
-- [MediaPipe Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker) finds your eyes in each camera frame, in a worker so it never holds up the drawing. It fits a model of a head to your whole face, so tilting or turning your head does not throw it off.
+- [MediaPipe Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker) finds your eyes in each camera frame, in a worker so it never holds up the drawing. It fits a model of a head to your whole face, so tilting your head does not throw it off, and the page can tell which way you face.
 - The result is steadied while you are still, and a short prediction makes up for the camera's delay. Each new measurement bends the motion instead of interrupting it, so the view stays smooth between camera frames.
 - The 3D camera sits where your eye is and never turns. Its view is skewed so that its edges always meet the edges of the screen, which is how a real window behaves.
+- Leaning in carries you and the screen forward through the cabin together. By about two thirds of your starting distance you are at the round window and its frame has slid off the screen, so the view through it opens from 20 degrees to nearly 100 on a wide screen. Moving aside slides the view towards the far side, and turning your head slides it towards the side you face. Both draw you in a little, so the view widens too.
 - A shader draws the Earth: sunlight scattering through the air, cloud shadows, glare off the sea, city lights, airglow and aurora. The sky holds 9,096 stars in their real places.
 - The rendering cost steps down by itself when frames stay slow.
 

@@ -18,6 +18,7 @@ import { nudge, step, type Body, type Held, type Room } from './floatPhysics.ts'
 import { hitEarth, latLon, momentAt, orbitAt, scale, sunlightAt, type OrbitMoment } from './orbit.ts'
 import { placeName } from './places.ts'
 import { FrameWatch, QUALITY } from './quality.ts'
+import { outlookFrom, type Outlook, type Stance } from './viewpoint.ts'
 
 // Thin sunlit edges against black space are far brighter than the screen can show, and averaging
 // them shimmers. Capping surface brightness calms them; the sun itself is drawn separately.
@@ -26,6 +27,8 @@ THREE.ShaderChunk.opaque_fragment = `outgoingLight = min(outgoingLight, vec3(2.6
 const NEAR = 0.04
 const FAR = 90
 const MAX_FRAME_SECONDS = 1 / 15
+/** Something held stays at least this far in front of the viewer. */
+const REACH = 0.3
 /** Seconds for one trip round the Earth. The real station takes 92 minutes. */
 export const LAP_SECONDS = 540
 
@@ -36,8 +39,8 @@ export type EngineOptions = {
   /** Index into QUALITY, or null to choose and adapt. */
   quality: number | null
   touch: boolean
-  /** Where the viewer's eye is for the frame at `now`. */
-  eye(now: number, dt: number, screen: Size): Readonly<Vec3>
+  /** Where the viewer is and which way they face, for the frame at `now`. */
+  stance(now: number, dt: number, screen: Size): Readonly<Stance>
   onReport(report: EngineReport): void
   onBump(strength: number): void
 }
@@ -103,6 +106,7 @@ export class Engine {
   private readonly watch = new FrameWatch()
   private viewport: Size = { width: 1, height: 1 }
   private screen: Size = { width: 2, height: 1.2 }
+  private outlook: Outlook = { eye: { x: 0, y: 0, z: 1 }, glass: { x: 0, y: 0, z: 0 } }
   private exposure = 1
   private lapValue: number
   private lapTarget: number | null = null
@@ -119,6 +123,8 @@ export class Engine {
 
   private held: Held | null = null
   private heldDepth = 0
+  /** Where the pointer last was while holding something, in page pixels. */
+  private grip = { clientX: 0, clientY: 0 }
   private press: { x: number; y: number; time: number; body: Body; hit: Vec3 } | null = null
   private readonly raycaster = new THREE.Raycaster()
 
@@ -326,7 +332,7 @@ export class Engine {
     } else if (this.moving) this.lapValue += dt / LAP_SECONDS
     const orbit = orbitAt(this.lapValue)
 
-    this.aim(this.options.eye(now, dt, this.screen))
+    this.aim(this.options.stance(now, dt, this.screen))
     this.light(orbit, dt)
     this.earth.update(orbit, this.camera, time, this.renderer.getPixelRatio())
     this.simulate(time, dt)
@@ -366,8 +372,10 @@ export class Engine {
   }
 
   /** The heart of it: put the camera at the viewer's eye and skew the view through the glass. */
-  private aim(eye: Readonly<Vec3>): void {
-    const f = windowFrustum(eye, this.screen, NEAR)
+  private aim(stance: Readonly<Stance>): void {
+    this.outlook = outlookFrom(stance, this.screen)
+    const { eye, glass } = this.outlook
+    const f = windowFrustum({ x: eye.x - glass.x, y: eye.y - glass.y, z: eye.z - glass.z }, this.screen, NEAR)
     this.camera.position.set(eye.x, eye.y, eye.z)
     this.camera.projectionMatrix.makePerspective(f.left, f.right, f.top, f.bottom, NEAR, FAR)
     this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert()
@@ -409,20 +417,22 @@ export class Engine {
   }
 
   private simulate(time: number, dt: number): void {
+    this.carry()
     const { bodies } = this.floaters
     const steps = dt > 1 / 45 ? 2 : 1
-    for (let i = 0; i < steps; i++) step(bodies, this.room, this.held, time, dt / steps)
+    for (let i = 0; i < steps; i++) step(bodies, this.room, this.held, time, dt / steps, this.outlook.eye)
     this.floaters.sync(time)
   }
 
   // --- Poking things ---------------------------------------------------------------------------
 
-  private aimRay(event: PointerEvent): void {
+  private aimRay(event: { clientX: number; clientY: number }): void {
     const rect = this.canvas.getBoundingClientRect()
     // A point on the glass is the same point in the world, so the ray is simply eye to finger.
     const x = ((event.clientX - rect.left) / rect.width - 0.5) * this.screen.width
     const y = (0.5 - (event.clientY - rect.top) / rect.height) * this.screen.height
-    const direction = new THREE.Vector3(x, y, 0).sub(this.camera.position).normalize()
+    const { glass } = this.outlook
+    const direction = new THREE.Vector3(glass.x + x, glass.y + y, glass.z).sub(this.camera.position).normalize()
     this.raycaster.set(this.camera.position, direction)
     this.raycaster.near = 0
     this.raycaster.far = 6
@@ -460,6 +470,7 @@ export class Engine {
     this.press = { x: event.clientX, y: event.clientY, time: performance.now(), body, hit: { x: hit.x, y: hit.y, z: hit.z } }
     this.heldDepth = body.position.z
     this.held = { body, target: { ...body.position } }
+    this.grip = { clientX: event.clientX, clientY: event.clientY }
     this.canvas.setPointerCapture(event.pointerId)
     this.canvas.style.cursor = 'grabbing'
     event.stopPropagation()
@@ -470,21 +481,35 @@ export class Engine {
       if (event.pointerType === 'mouse') this.canvas.style.cursor = this.pick(event) ? 'grab' : ''
       return
     }
-    this.aimRay(event)
+    this.grip = { clientX: event.clientX, clientY: event.clientY }
+  }
+
+  /** Keeps what is held under the pointer, whether the pointer or the viewer moved. */
+  private carry(): void {
+    if (!this.held) return
+    this.aimRay(this.grip)
     const { origin, direction } = this.raycaster.ray
-    const t = (this.heldDepth - origin.z) / direction.z
+    // Leaning in while holding something pushes it along ahead.
+    const depth = Math.min(this.heldDepth, origin.z - REACH)
+    // At the window there is no room left ahead, so it slips out of hand and drifts aside.
+    if (depth < this.room.minZ + this.held.body.radius) return this.letGo()
+    const t = (depth - origin.z) / direction.z
     this.held.target.x = origin.x + direction.x * t
     this.held.target.y = origin.y + direction.y * t
-    this.held.target.z = this.heldDepth
+    this.held.target.z = depth
+  }
+
+  private letGo(): void {
+    this.held = null
+    this.press = null
+    this.canvas.style.cursor = ''
   }
 
   private readonly onUp = (event: PointerEvent): void => {
     if (!this.held || !this.press) return
     const { body, hit, x, y, time } = this.press
     const quick = performance.now() - time < 260 && Math.hypot(event.clientX - x, event.clientY - y) < 7
-    this.held = null
-    this.press = null
-    this.canvas.style.cursor = ''
+    this.letGo()
     if (quick) {
       const d = this.raycaster.ray.direction
       nudge(body, hit, { x: d.x, y: d.y, z: d.z }, 0.42)

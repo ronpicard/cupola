@@ -109,7 +109,7 @@ float cloudAt(vec2 uv, vec2 dx, vec2 dy) {
 }
 
 /* Curtains of light that hang along the auroral ovals, about 100 to 300 km up. */
-vec3 aurora(vec3 origin, vec3 ray, float maxT, float dither) {
+vec3 aurora(vec3 origin, vec3 ray, bool hit, float dither) {
   const float LOW = 1.0 + 0.0165 * 1.35;
   const float HIGH = 1.0 + 0.0440 * 1.35;
   float b = dot(origin, ray);
@@ -117,15 +117,20 @@ vec3 aurora(vec3 origin, vec3 ray, float maxT, float dither) {
   vec2 outer = sphere(b, oo, HIGH);
   if (outer.y < 0.0) return vec3(0.0);
   vec2 inner = sphere(b, oo, LOW);
+  // The ray crosses the lit shell once if the Earth is in the way. Otherwise it also crosses the far
+  // side, after a gap where it dips below the shell.
   float t0 = max(outer.x, 0.0);
-  float t1 = min(inner.x > 0.0 ? inner.x : outer.y, maxT);
-  if (t1 <= t0) return vec3(0.0);
+  float gapStart = inner.x > 0.0 ? inner.x : outer.y;
+  float gap = inner.x > 0.0 ? inner.y - inner.x : 0.0;
+  float inside = hit ? gapStart - t0 : outer.y - t0 - gap;
+  if (inside <= 0.0) return vec3(0.0);
   const vec3 POLE = vec3(0.0480, -0.1543, 0.9869);
   vec3 sum = vec3(0.0);
-  const int STEPS = 28;
-  float stepSize = (t1 - t0) / float(STEPS);
+  const int STEPS = 40;
+  float stepSize = inside / float(STEPS);
   for (int i = 0; i < STEPS; i++) {
-    vec3 p = origin + ray * (t0 + (float(i) + dither) * stepSize);
+    float t = t0 + (float(i) + dither) * stepSize;
+    vec3 p = origin + ray * (t > gapStart ? t + gap : t);
     float r = length(p);
     vec3 n = p / r;
     float sinLat = dot(n, POLE);
@@ -134,17 +139,18 @@ vec3 aurora(vec3 origin, vec3 ray, float maxT, float dither) {
     float h = (r - LOW) / (HIGH - LOW);
     vec3 east = normalize(cross(POLE, n));
     float lon = atan(dot(n, vec3(0.9550, 0.2966, 0.0)), dot(n, cross(POLE, vec3(0.9550, 0.2966, 0.0))));
-    float wander = texture2D(uNoise, vec2(lon * 0.42 + uTime * 0.0016, sign(sinLat) * 0.3)).r - 0.5;
-    float fold = texture2D(uNoise, vec2(lon * 1.9 - uTime * 0.004, 0.7 + sign(sinLat) * 0.1)).g - 0.5;
+    // A fixed level of detail: neighbouring pixels can be looking at far-apart curtains.
+    float wander = textureLod(uNoise, vec2(lon * 0.42 + uTime * 0.0016, sign(sinLat) * 0.3), 0.0).r - 0.5;
+    float fold = textureLod(uNoise, vec2(lon * 1.9 - uTime * 0.004, 0.7 + sign(sinLat) * 0.1), 0.0).g - 0.5;
     float line = 0.905 + wander * 0.075 + fold * 0.022;
     float sheet = exp(-pow((ring - line) / 0.0045, 2.0)) + 0.45 * exp(-pow((ring - line - 0.021 - fold * 0.02) / 0.0035, 2.0));
-    float rays = 0.45 + 1.1 * pow(texture2D(uNoise, vec2(lon * 9.0 + uTime * 0.006, 0.21)).b, 2.0);
-    float patches = smoothstep(0.3, 0.62, texture2D(uNoise, vec2(lon * 0.55 - uTime * 0.0021, 0.53)).b);
+    float rays = 0.45 + 1.1 * pow(textureLod(uNoise, vec2(lon * 9.0 + uTime * 0.006, 0.21), 0.0).b, 2.0);
+    float patches = smoothstep(0.3, 0.62, textureLod(uNoise, vec2(lon * 0.55 - uTime * 0.0021, 0.53), 0.0).b);
     float glow = sheet * rays * patches;
     vec3 tint = mix(vec3(0.10, 1.0, 0.42), vec3(0.62, 0.16, 0.75), smoothstep(0.25, 0.95, h));
     sum += tint * glow * exp(-h * 3.2) * smoothstep(0.0, 0.05, h);
   }
-  float night = smoothstep(0.02, -0.16, dot(normalize(origin + ray * (t0 + t1) * 0.5), uSun));
+  float night = smoothstep(0.02, -0.16, dot(normalize(origin + ray * (t0 + gapStart) * 0.5), uSun));
   return sum * stepSize * 30.0 * night;
 }
 
@@ -311,7 +317,7 @@ void main() {
     vec3 lowest = normalize(origin - ray * b);
     float dark = smoothstep(0.05, -0.12, dot(lowest, uSun));
     if (b < 0.0 && !hit) color += vec3(0.10, 0.20, 0.075) * shell * 0.30 * dark * uStars;
-    if (uAurora > 0.0) color += aurora(origin, ray, hit ? groundT : 1e3, dither) * uAurora * uStars;
+    if (uAurora > 0.0) color += aurora(origin, ray, hit, dither) * uAurora * uStars;
   }
 
   gl_FragColor = vec4(max(color, 0.0), 1.0);

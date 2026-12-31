@@ -29,7 +29,7 @@ export function Help({ touch, onClose }: { touch: boolean; onClose(): void }) {
         </header>
         <div className="card-body">
           <ul>
-            <li>Move your head to look around the frame. Lean in to see more of the Earth.</li>
+            <li>Move or turn your head to look around. Lean in to get right up to the window, where the view opens out.</li>
             <li>Close one eye. The depth looks more real that way, because two eyes together can tell the screen is flat.</li>
             <li>{touch ? 'Tap or drag' : 'Click or drag'} anything that floats.</li>
             <li>If the view sits off to one side, get comfortable and recenter it.</li>

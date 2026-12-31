@@ -42,7 +42,7 @@ export function Welcome({ problem, touch, onCamera, onPointer }: Props) {
             <ul className="how">
               <li>
                 <Icon name="head" />
-                <span>Move your head to look around, and lean in to get closer.</span>
+                <span>Move or turn your head to look around. Lean in to get right up to the window.</span>
               </li>
               <li>
                 <Icon name="camera" />

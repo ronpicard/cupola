@@ -6,14 +6,9 @@
 
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
+import { INNER, INNER_Z, OUTER, OUTER_Z, ROUND_WINDOW } from './cabin.ts'
 import { labelTexture, smudgeTexture, wearTexture } from './textures.ts'
 
-/** Distance from the axis to the middle of each inner and outer window edge, and their depths. */
-const INNER = 0.62
-const INNER_Z = -0.98
-const OUTER = 1.2
-const OUTER_Z = -0.1
-const ROUND_WINDOW = 0.47
 const WALL = 0.085
 const SIDES = 6
 
@@ -59,6 +54,17 @@ function insetPath<T extends THREE.Path>(path: T, corners: Point[], inset: numbe
   }
   path.closePath()
   return path
+}
+
+/** Points each normal straight at or away from the axis, so a ring does not show its flat pieces up close. */
+function shadeRound(geometry: THREE.BufferGeometry): void {
+  const position = geometry.getAttribute('position')
+  const normal = geometry.getAttribute('normal')
+  for (let i = 0; i < position.count; i++) {
+    const [x, y, nx, ny] = [position.getX(i), position.getY(i), normal.getX(i), normal.getY(i)]
+    const tilt = (Math.hypot(nx, ny) * Math.sign(nx * x + ny * y)) / Math.hypot(x, y)
+    normal.setXYZ(i, x * tilt, y * tilt, normal.getZ(i))
+  }
 }
 
 const hexagon = (apothem: number): Point[] =>
@@ -144,9 +150,10 @@ export function createCupola(): Cupola {
     parent.add(mesh)
     return mesh
   }
-  const plate = (shape: THREE.Shape, depth: number, z: number, material: THREE.Material, parent: THREE.Object3D, bevel = 0.006) => {
-    const geometry = new THREE.ExtrudeGeometry(shape, { depth: Math.max(depth - bevel * 2, 0.001), bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 3, curveSegments: 40 })
+  const plate = (shape: THREE.Shape, depth: number, z: number, material: THREE.Material, parent: THREE.Object3D, bevel = 0.006, round = false) => {
+    const geometry = new THREE.ExtrudeGeometry(shape, { depth: Math.max(depth - bevel * 2, 0.001), bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 3, curveSegments: round ? 120 : 40 })
     geometry.translate(0, 0, z + bevel)
+    if (round) shadeRound(geometry)
     return add(geometry, material, parent)
   }
 
@@ -195,10 +202,10 @@ export function createCupola(): Cupola {
       s.holes.push(new THREE.Path().absarc(0, 0, inner, 0, Math.PI * 2, true))
       return s
     }
-    plate(ringShape(ROUND_WINDOW, ROUND_WINDOW + 0.072), 0.022, 0, frame, front, 0.005)
-    plate(ringShape(ROUND_WINDOW - 0.004, ROUND_WINDOW + 0.04), WALL + 0.02, -WALL - 0.02, frame, front, 0.003)
-    plate(ringShape(ROUND_WINDOW - 0.014, ROUND_WINDOW + 0.01), 0.012, -0.052, rubber, front, 0.003)
-    plate(ringShape(ROUND_WINDOW - 0.02, ROUND_WINDOW + 0.02), 0.014, -WALL - 0.03, metal, front, 0.003)
+    plate(ringShape(ROUND_WINDOW, ROUND_WINDOW + 0.072), 0.022, 0, frame, front, 0.005, true)
+    plate(ringShape(ROUND_WINDOW - 0.004, ROUND_WINDOW + 0.04), WALL + 0.02, -WALL - 0.02, frame, front, 0.003, true)
+    plate(ringShape(ROUND_WINDOW - 0.014, ROUND_WINDOW + 0.01), 0.012, -0.052, rubber, front, 0.003, true)
+    plate(ringShape(ROUND_WINDOW - 0.02, ROUND_WINDOW + 0.02), 0.014, -WALL - 0.03, metal, front, 0.003, true)
     bolts(Array.from({ length: 24 }, (_, i): Point => {
       const a = ((i + 0.5) / 24) * Math.PI * 2
       return [Math.cos(a) * (ROUND_WINDOW + 0.045), Math.sin(a) * (ROUND_WINDOW + 0.045)]

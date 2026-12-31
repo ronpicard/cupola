@@ -1,4 +1,4 @@
-/** Smoothing for head movement: one part reads the camera's samples, the other moves the view. */
+/** Smoothing for head movement: reading the camera's samples, holding still and moving the view. */
 
 export type TrackOptions = {
   /** How fast samples are believed at rest, per second. Lower is steadier. */
@@ -58,6 +58,29 @@ export class Track {
     const surprise = raw - predicted
     this.value = predicted + (1 - memory * memory) * surprise
     this.velocity += ((1 - memory) ** 2 * surprise) / dt
+  }
+}
+
+/** How fast a `Hold` lets go once a value has clearly moved, per second. */
+const RELEASE_RATE = 45
+
+/** Stays put while a value wavers by less than about `slack`, and follows once it really moves. */
+export class Hold {
+  value = 0
+  private readonly slack: number
+
+  constructor(slack: number) {
+    this.slack = slack
+  }
+
+  reset(value: number): void {
+    this.value = value
+  }
+
+  push(to: number, dt: number): void {
+    const off = to - this.value
+    const moved = (off * off) / (off * off + this.slack * this.slack)
+    this.value += off * settle(dt, 1 / (RELEASE_RATE * Math.max(moved, 1e-6)))
   }
 }
 

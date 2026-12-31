@@ -13,14 +13,16 @@ Facts an AI agent (or new contributor) needs before changing this repo. For what
 
 - Static React 19 + TypeScript + three.js page with no server, deployed to GitHub Pages at `https://ronpicard.github.io/cupola/` by `.github/workflows/deploy.yml` on push to `main`.
 - `src/Viewer.ts` joins everything and holds the page's state; `src/App.tsx` only draws the interface from it. `src/world/Engine.ts` owns the renderer and asks the viewer for the eye position every frame.
-- The screen is the plane z = 0 in world space. Behind the glass is negative z, out in the room is positive z. The camera never rotates: `src/parallax/projection.ts` skews the frustum so its edges pass through the screen's edges. Adding a rotation breaks the illusion.
-- `src/parallax/` and the maths files in `src/world/` (`orbit.ts`, `floatPhysics.ts`, `quality.ts`, `places.ts`) have no DOM or three.js, so they can be tested with Node alone.
+- With the viewer sitting back, the screen is the plane z = 0 in world space. Behind the glass is negative z, out in the room is positive z. `src/parallax/` places the viewer in front of that plane; `src/world/viewpoint.ts` then moves the viewer and the screen through the cabin together, so the screen's plane follows them in as they lean. Anything that turns a point on the screen into a point in the world must go through `outlook.glass` in the engine.
+- The camera never rotates: `src/parallax/projection.ts` skews the frustum so its edges pass through the screen's edges. Turning the head slides the screen sideways instead. Adding a rotation breaks the illusion.
+- `src/world/cabin.ts` holds the sizes of the window module. Both the model and the viewer's limits use them.
+- `src/parallax/` and the maths files in `src/world/` (`cabin.ts`, `viewpoint.ts`, `orbit.ts`, `floatPhysics.ts`, `quality.ts`, `places.ts`) have no DOM or three.js, so they can be tested with Node alone.
 - `src/world/earthShader.ts` draws the Earth, air, clouds, aurora and Milky Way in one full-screen pass behind the scene. Its lengths are in Earth radii, not world units.
 - Camera frames go to `src/tracking/faceWorker.ts`, or to the page's own thread where a worker cannot run the tracker. They must never be stored or sent anywhere: the page promises this.
 - `@mediapipe/tasks-vision` is pinned to 0.10.35 on purpose. The 1.x releases send usage metrics to Google, which would break that promise. Before upgrading, check the package for network calls.
 - `index.html` carries a Content-Security-Policy that limits the page to its own origin. Keep every asset self-hosted.
 - The camera is refused inside an iframe without `allow="camera"`, as in the ronpicard.com demo embeds. The page then offers a link to open itself in a new tab.
-- `?at=sunrise|day|sunset|night`, `?quality=high|medium|low` and `?eye=x,y,z` fix the starting light, rendering cost and eye position, which helps when taking pictures. In development `window.viewer` is the running `Viewer`.
+- `?at=sunrise|day|sunset|night`, `?quality=high|medium|low` and `?eye=x,y,z` fix the starting light, rendering cost and eye position (before `viewpoint.ts` moves it), which helps when taking pictures. In development `window.viewer` is the running `Viewer`.
 - Bundled imagery and models have credits in the README. Clouds are CC BY 4.0, so keep that attribution in the README and in the Help card.
 
 <!-- ai-rulebook:start -->
