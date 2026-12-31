@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { HeadView, softLimit, type HeadViewScale } from './headView.ts'
-import { Glide, Hold, Track } from './motion.ts'
+import { Follow } from './motion.ts'
 import { PointerView } from './pointerView.ts'
 import { NEUTRAL_DISTANCE } from './projection.ts'
 
@@ -99,11 +99,11 @@ test('keeps up with a moving head', () => {
     for (let i = 1; i <= 4; i++) {
       const now = at + (i * FRAME) / 4
       const eye = view.eyeAt(now, FRAME / 4000, scale)
-      if (at > t + 1000) worst = Math.max(worst, Math.abs(eye.x - (path(now) / 20) * 1.2))
+      // A short, steady delay is hard to notice. One that comes and goes looks like hunting.
+      if (at > t + 1000) worst = Math.max(worst, Math.abs(eye.x - (path(now - 60) / 20) * 1.2))
     }
   }
-  // 8 cm each way, once every two seconds: stay within 2 cm throughout.
-  assert.ok(worst < (2 / 20) * 1.2, `fell ${((worst / 1.2) * 20).toFixed(2)} cm behind`)
+  assert.ok(worst < (0.4 / 20) * 1.2, `strayed ${((worst / 1.2) * 20).toFixed(2)} cm`)
 })
 
 test('tilting the head moves the view smoothly between camera frames', () => {
@@ -129,13 +129,13 @@ test('tilting the head moves the view smoothly between camera frames', () => {
     if (now < t + 1000) continue
     seen.push((eye.x / 1.2) * 20)
     real.push(path(now).x)
-    worst = Math.max(worst, Math.abs(seen.at(-1)! - real.at(-1)!))
+    worst = Math.max(worst, Math.abs(seen.at(-1)! - path(now - delay - 60).x))
   }
   // How sharply the speed changes from one drawn frame to the next, which is what reads as stutter.
   const jerkiness = (xs: number[]) => Math.hypot(...xs.slice(2).map((x, i) => x - 2 * xs[i + 1]! + xs[i]!))
   const ratio = jerkiness(seen) / jerkiness(real)
   assert.ok(ratio < 7, `${ratio.toFixed(1)} times as jerky as the head`)
-  assert.ok(worst < 2, `fell ${worst.toFixed(2)} cm behind`)
+  assert.ok(worst < 0.6, `strayed ${worst.toFixed(2)} cm`)
 })
 
 test('a quick move that stops does not swing past where the head is', () => {
@@ -153,19 +153,23 @@ test('a quick move that stops does not swing past where the head is', () => {
       closest = Math.min(closest, (eye.z / NEUTRAL_DISTANCE) * 60)
     }
   }
-  assert.ok(farthest < 8 * 1.08, `went ${farthest.toFixed(2)} cm across for 8`)
-  assert.ok(60 - closest < 15 * 1.08, `leaned in ${(60 - closest).toFixed(2)} cm for 15`)
+  assert.ok(farthest <= 8, `went ${farthest.toFixed(2)} cm across for 8`)
+  assert.ok(60 - closest <= 15 + 1e-9, `leaned in ${(60 - closest).toFixed(2)} cm for 15`)
 })
 
-/** Holds the head at one place and turn for two seconds, and says what the view makes of it. */
+/** Where a camera sees the eyes of someone who only turns their head, 60 cm away. */
+const turned = ({ x, y }: { x: number; y: number }) => ({ x: 9 * Math.sin(x) * Math.cos(y), y: 9 * Math.sin(y), z: 60 + 9 * (1 - Math.cos(x) * Math.cos(y)) })
+
+/** Turns the head for two seconds without moving the neck, and says what the view makes of it. */
 function look(turn: { x?: number; y?: number; tilt?: number }, looking = 1, from = {}) {
   const straight = { x: 0, y: 0, tilt: 0, ...from }
+  const held = { ...straight, ...turn }
   const view = new HeadView()
   let t = 1000
-  for (; view.status !== 'tracking'; t += FRAME) view.sample({ x: 0, y: 0, z: 60 }, t, straight)
+  for (; view.status !== 'tracking'; t += FRAME) view.sample(turned(straight), t, straight)
   let eye = view.eyeAt(t, 0.01, { ...scale, looking })
   for (const end = t + 2000; t < end; t += FRAME) {
-    view.sample({ x: 0, y: 0, z: 60 }, t, { ...straight, ...turn })
+    view.sample(turned(held), t, held)
     for (let i = 0; i < 2; i++) eye = view.eyeAt(t + (i * FRAME) / 2, FRAME / 2000, { ...scale, looking })
   }
   return { eye: { ...eye }, turn: { ...view.turn } }
@@ -204,8 +208,51 @@ test('a glance around the screen moves nothing, and straight ahead is however th
 
 test('turning can be switched off, and never swings round without end', () => {
   const off = look({ x: 0.5, y: 0.4, tilt: 0.5 }, 0)
-  assert.ok(Math.hypot(off.turn.x, off.turn.y, off.turn.tilt, off.eye.x, off.eye.y) < 1e-6)
+  assert.ok(Math.hypot(off.turn.x, off.turn.y, off.turn.tilt) < 1e-6)
+  // The eyes then simply go where the camera sees them.
+  const seen = turned({ x: 0.5, y: 0.4 })
+  assert.ok(Math.hypot(off.eye.x - (seen.x / 20) * 1.2, off.eye.y - (seen.y / 20) * 1.2, off.eye.z - (NEUTRAL_DISTANCE * seen.z) / 60) < 0.01)
   assert.ok(look({ x: 1.4 }, 2).turn.x <= 1)
+})
+
+test('turning the head turns the view and nothing else, all the way through the turn', () => {
+  const view = new HeadView()
+  let t = 1000
+  for (; view.status !== 'tracking'; t += FRAME) view.sample(turned({ x: 0, y: 0 }), t)
+  const from = t
+  let last = 0
+  for (; t < from + 1500; t += FRAME) {
+    const u = Math.min(1, (t - from) / 400)
+    const turn = { x: 0.5 * u * u * (3 - 2 * u), y: 0, tilt: 0 }
+    view.sample(turned(turn), t, turn)
+    for (let i = 1; i <= 4; i++) {
+      const eye = view.eyeAt(t + (i * FRAME) / 4, FRAME / 4000, scale)
+      assert.ok(Math.hypot(eye.x, eye.y, eye.z - NEUTRAL_DISTANCE) < 1e-6, `the turn moved the eye to ${eye.x}`)
+      assert.ok(view.turn.x >= last - 1e-9, 'the view turned back')
+      last = view.turn.x
+    }
+  }
+  assert.ok(last > 0.55, `${last}`)
+})
+
+test('a head that turns and moves at once does both in step', () => {
+  const view = new HeadView()
+  let t = 1000
+  for (; view.status !== 'tracking'; t += FRAME) view.sample({ x: 0, y: 0, z: 60 }, t)
+  const from = t
+  for (; t < from + 900; t += FRAME) {
+    const u = Math.min(1, (t - from) / 400)
+    const part = u * u * (3 - 2 * u)
+    const turn = { x: 0, y: 0, tilt: 0.45 * part }
+    view.sample({ x: 8 * part, y: 0, z: 60 }, t, turn)
+    for (let i = 1; i <= 4; i++) {
+      const eye = view.eyeAt(t + (i * FRAME) / 4, FRAME / 4000, scale)
+      const moved = eye.x / ((8 / 20) * 1.2)
+      const tilted = (0.07 + view.turn.tilt / 0.6) / 0.45
+      // Turns smaller than 0.07 are left out, so only compare once the view has started round.
+      if (view.turn.tilt > 0.05) assert.ok(Math.abs(moved - tilted) < 0.12, `moved ${moved.toFixed(2)} of the way but tilted ${tilted.toFixed(2)}`)
+    }
+  }
 })
 
 test('a head held still in a turn gives a still picture through camera noise', () => {
@@ -235,40 +282,58 @@ test('soft limit is exact near the middle and never passes its limit', () => {
   assert.ok(softLimit(0.9, 1) > softLimit(0.8, 1))
 })
 
-test('a track starts at the first sample, settles on a constant and learns a steady speed', () => {
-  const track = new Track({ rest: 3, gain: 4, most: 40, floor: 1 })
-  track.push(5, 0.033)
-  assert.equal(track.value, 5)
-  for (let i = 0; i < 200; i++) track.push(9, 0.033)
-  assert.ok(Math.abs(track.value - 9) < 0.01)
-  for (let i = 1; i < 60; i++) track.push(9 + i * 0.5, 0.05)
-  assert.ok(Math.abs(track.value - (9 + 59 * 0.5)) < 0.05, `${track.value}`)
-  assert.ok(Math.abs(track.velocity - 10) < 0.2, `${track.velocity}`)
-})
+const NOISE_AND_MOVES = { rest: 1.2, slack: 0.25 }
 
-test('a hold ignores wavering and follows a real move', () => {
-  const hold = new Hold(0.45)
-  hold.reset(50)
+test('a follower ignores wavering and follows a real move', () => {
+  const follow = new Follow(NOISE_AND_MOVES)
   let widest = 0
-  for (let i = 0; i < 300; i++) {
-    hold.push(50 + (i % 2 ? 0.15 : -0.15), 0.033)
-    widest = Math.max(widest, Math.abs(hold.value - 50))
+  for (let i = 0; i < 1000; i++) {
+    if (i % 4 === 0) follow.aim(i % 8 ? 0.06 : -0.06, 1 / 30)
+    widest = Math.max(widest, Math.abs(follow.step(1 / 120)))
   }
-  assert.ok(widest < 0.05, `wavers by ${widest}`)
-  for (let i = 0; i < 15; i++) hold.push(40, 0.033)
-  assert.ok(Math.abs(hold.value - 40) < 0.4, `${hold.value}`)
+  assert.ok(widest < 0.01, `wavers by ${widest}`)
+  follow.aim(10, 1 / 30)
+  for (let i = 0; i < 36; i++) follow.step(1 / 120)
+  assert.ok(follow.value > 9.5, `only got to ${follow.value}`)
 })
 
-test('a glide moves the same at any frame rate and matches a goal at steady speed', () => {
-  const run = (dt: number) => {
-    const glide = new Glide(0)
-    for (let i = 1; i <= Math.round(0.4 / dt); i++) glide.step(3 + 2 * i * dt, 2, 12, dt)
-    return glide.value
+test('a follower never passes its goal or turns back, however the goal jumps', () => {
+  const follow = new Follow(NOISE_AND_MOVES)
+  for (const goal of [5, -3, -2.8, 9]) {
+    const up = goal > follow.value
+    let last = follow.value
+    follow.aim(goal, 1 / 30)
+    for (let i = 0; i < 400; i++) {
+      const now = follow.step(1 / 120)
+      // It may finish the move it was making before it turns round, but never goes past the new goal.
+      if (i > 60) assert.ok(up ? now >= last && now <= goal : now <= last && now >= goal, `${last} to ${now} on the way to ${goal}`)
+      last = now
+    }
   }
-  assert.ok(Math.abs(run(1 / 60) - run(1 / 240)) < 1e-9)
-  const glide = new Glide(0)
-  for (let i = 1; i <= 200; i++) glide.step(3 + (2 * i) / 60, 2, 12, 1 / 60)
-  assert.ok(Math.abs(glide.value - (3 + 400 / 60)) < 1e-6)
+})
+
+test('a follower moves evenly while the camera readings arrive in steps', () => {
+  const follow = new Follow(NOISE_AND_MOVES)
+  const speeds: number[] = []
+  let last = 0
+  for (let i = 0; i < 240; i++) {
+    if (i % 4 === 0) follow.aim(i * 0.2, 1 / 30)
+    const now = follow.step(1 / 120)
+    if (i > 120) speeds.push(now - last)
+    last = now
+  }
+  const [slowest, fastest] = [Math.min(...speeds), Math.max(...speeds)]
+  assert.ok(fastest / slowest < 1.02, `between ${slowest} and ${fastest} a frame`)
+})
+
+test('a follower moves much the same at any frame rate', () => {
+  const run = (rate: number) => {
+    const follow = new Follow(NOISE_AND_MOVES)
+    follow.aim(4, 1 / 30)
+    for (let i = 0; i < rate * 0.15; i++) follow.step(1 / rate)
+    return follow.value
+  }
+  assert.ok(run(60) > 1.5 && Math.abs(run(60) - run(240)) < 0.35, `${run(60)} at 60, ${run(240)} at 240`)
 })
 
 /** Lets the view settle, and says where it put the eye and how far it turned. */

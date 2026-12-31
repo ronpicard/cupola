@@ -9,7 +9,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 
-import { NEUTRAL_DISTANCE, screenInWorld, windowFrustum, type Size, type Vec3 } from '../parallax/projection.ts'
+import { screenInWorld, windowFrustum, type Size, type Vec3 } from '../parallax/projection.ts'
 import { OPENING, OUTER, PANE_Z } from './cabin.ts'
 import { createCupola } from './cupola.ts'
 import { createEarth } from './earth.ts'
@@ -20,7 +20,7 @@ import { nudge, step, type Body, type Held, type Room } from './floatPhysics.ts'
 import { hitEarth, latLon, momentAt, orbitAt, scale, spaceAhead, sunlightAt, swing, type OrbitMoment, type OrbitState } from './orbit.ts'
 import { placeName } from './places.ts'
 import { FrameWatch, QUALITY } from './quality.ts'
-import { outlookFrom, type Outlook, type Stance } from './viewpoint.ts'
+import { RESTING, outlookFrom, type Outlook, type Stance } from './viewpoint.ts'
 
 // Thin sunlit edges against black space are far brighter than the screen can show, and averaging
 // them shimmers. Capping surface brightness calms them; the sun itself is drawn separately.
@@ -31,7 +31,6 @@ const FAR = 200
 const MAX_FRAME_SECONDS = 1 / 15
 /** Something held stays at least this far in front of the viewer. */
 const REACH = 0.3
-const STRAIGHT_AHEAD = { x: 0, y: 0, tilt: 0 }
 /** Seconds for one trip round the Earth. The real station takes 92 minutes. */
 export const LAP_SECONDS = 540
 
@@ -50,6 +49,7 @@ export type EngineOptions = {
 
 const FINAL_FRAGMENT = /* glsl */ `
 uniform sampler2D uScene;
+uniform sampler2D uGlow;
 uniform float uExposure;
 uniform float uTime;
 varying vec2 vUv;
@@ -65,7 +65,7 @@ float hash(vec2 p) {
 }
 
 void main() {
-  vec3 c = texture2D(uScene, vUv).rgb * uExposure;
+  vec3 c = (texture2D(uScene, vUv).rgb + texture2D(uGlow, vUv).rgb) * uExposure;
   vec2 q = vUv - 0.5;
   c *= 1.0 - dot(q, q) * 0.38;
   c = ACES_IN * c;
@@ -82,7 +82,6 @@ void main() {
 export class Engine {
   private readonly renderer: THREE.WebGLRenderer
   private readonly scene = new THREE.Scene()
-  private readonly waterScene = new THREE.Scene()
   private readonly camera = new THREE.PerspectiveCamera()
   private readonly options: EngineOptions
   private readonly canvas: HTMLCanvasElement
@@ -101,7 +100,10 @@ export class Engine {
 
   private readonly target: THREE.WebGLRenderTarget
   private readonly behind: THREE.WebGLRenderTarget
-  private bloom: UnrealBloomPass
+  private readonly bloom: UnrealBloomPass
+  /** The picture at one pixel per CSS pixel, for the glow to work from. */
+  private readonly small: THREE.WebGLRenderTarget
+  private readonly shrink: FullScreenQuad
   private readonly final: FullScreenQuad
   private readonly finalMaterial: THREE.ShaderMaterial
 
@@ -110,7 +112,7 @@ export class Engine {
   private readonly watch = new FrameWatch()
   private viewport: Size = { width: 1, height: 1 }
   private screen: Size = { width: 2, height: 1.2 }
-  private outlook: Outlook = outlookFrom({ eye: { x: 0, y: 0, z: NEUTRAL_DISTANCE }, turn: STRAIGHT_AHEAD, arrived: 0 }, { width: 2, height: 1.2 })
+  private outlook: Outlook = outlookFrom(RESTING, this.screen)
   private exposure = 1
   private lapValue: number
   private lapTarget: number | null = null
@@ -145,20 +147,20 @@ export class Engine {
     this.adaptive = options.quality === null
     this.quality = options.quality ?? (options.touch ? 1 : 0)
 
-    this.floaters = createFloaters(window.innerWidth / window.innerHeight < 0.9)
+    this.floaters = createFloaters()
     this.earth = createEarth(this.renderer, options.touch ? 11 : 16)
     this.camera.matrixAutoUpdate = true
 
-    this.scene.add(this.cupola.group, this.interior.group, this.exterior.group, this.floaters.group, ...this.earth.objects)
-    for (const drop of this.floaters.water) this.waterScene.add(drop)
+    this.scene.add(this.cupola.group, this.interior.group, this.exterior.group, this.floaters.group, ...this.floaters.water, ...this.earth.objects)
     this.addLights()
 
     const float = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter } as const
-    this.target = new THREE.WebGLRenderTarget(4, 4, { ...float, samples: QUALITY[this.quality]!.samples })
+    this.target = new THREE.WebGLRenderTarget(4, 4, { ...float, samples: QUALITY[this.quality]!.samples, resolveDepthBuffer: false })
     this.behind = new THREE.WebGLRenderTarget(4, 4, float)
+    this.small = new THREE.WebGLRenderTarget(4, 4, { ...float, depthBuffer: false })
     this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.26, 0.6, 1.7)
     this.finalMaterial = new THREE.ShaderMaterial({
-      uniforms: { uScene: { value: this.target.texture }, uExposure: { value: 1 }, uTime: { value: 0 } },
+      uniforms: { uScene: { value: this.target.texture }, uGlow: { value: null }, uExposure: { value: 1 }, uTime: { value: 0 } },
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: FINAL_FRAGMENT,
       depthTest: false,
@@ -166,6 +168,7 @@ export class Engine {
       toneMapped: false,
     })
     this.final = new FullScreenQuad(this.finalMaterial)
+    this.shrink = new FullScreenQuad(new THREE.MeshBasicMaterial({ map: this.target.texture, depthTest: false, depthWrite: false, toneMapped: false }))
 
     this.resize = new ResizeObserver(() => this.layout())
     this.resize.observe(canvas)
@@ -289,6 +292,7 @@ export class Engine {
     const height = Math.max(1, this.canvas.clientHeight)
     this.viewport = { width, height }
     this.screen = screenInWorld(this.viewport)
+    this.floaters.arrange(outlookFrom(RESTING, this.screen))
     const q = QUALITY[this.quality]!
     const ratio = Math.min(window.devicePixelRatio || 1, q.pixelRatio)
     this.renderer.setPixelRatio(ratio)
@@ -301,7 +305,10 @@ export class Engine {
     }
     this.target.setSize(w, h)
     this.behind.setSize(Math.round(w * 0.42), Math.round(h * 0.42))
-    this.bloom.setSize(w, h)
+    // Sized by the page rather than the screen's own pixels, so the glow looks as wide on every screen.
+    this.small.setSize(width, height)
+    this.bloom.setSize(width, height)
+    this.finalMaterial.uniforms.uGlow!.value = q.bloom ? this.bloom.renderTargetsHorizontal[0]!.texture : null
   }
 
   private stepDown(): void {
@@ -323,7 +330,7 @@ export class Engine {
     const elapsed = (now - this.previous) / 1000
     this.previous = now
     if (elapsed <= 0) return
-    if (this.watch.frame(elapsed)) this.stepDown()
+    if (this.watch.frame(elapsed, this.quality)) this.stepDown()
     this.draw(now, Math.min(elapsed, MAX_FRAME_SECONDS))
   }
 
@@ -346,18 +353,27 @@ export class Engine {
     this.exterior.update(time, orbit.sunInWindow, this.earth.daylight)
 
     const { renderer, scene, camera } = this
-    // Once at low resolution for the droplets to bend, then for real.
+    // Once at low resolution without the droplets, for them to bend, then for real. The sharp
+    // picture is drawn in one go: every return to it costs as much as smoothing all its edges again.
+    const { water } = this.floaters
+    for (const drop of water) drop.visible = false
     renderer.setRenderTarget(this.behind)
     renderer.clear()
     renderer.render(scene, camera)
     renderer.shadowMap.autoUpdate = false
+    for (const drop of water) {
+      drop.visible = true
+      drop.material.uniforms.uScene!.value = this.behind.texture
+    }
     renderer.setRenderTarget(this.target)
     renderer.clear()
     renderer.render(scene, camera)
-    for (const drop of this.floaters.water) drop.material.uniforms.uScene!.value = this.behind.texture
-    renderer.render(this.waterScene, camera)
     renderer.shadowMap.autoUpdate = true
-    if (QUALITY[this.quality]!.bloom) this.bloom.render(renderer, this.target, this.target, dt, false)
+    if (QUALITY[this.quality]!.bloom) {
+      renderer.setRenderTarget(this.small)
+      this.shrink.render(renderer)
+      this.bloom.render(renderer, this.small, this.small, dt, false)
+    }
 
     this.finalMaterial.uniforms.uExposure!.value = this.exposure
     this.finalMaterial.uniforms.uTime!.value = time
@@ -384,8 +400,6 @@ export class Engine {
    */
   private aim(stance: Readonly<Stance>): void {
     this.outlook = outlookFrom(stance, this.screen)
-    const rest = outlookFrom({ eye: { x: 0, y: 0, z: NEUTRAL_DISTANCE }, turn: STRAIGHT_AHEAD, arrived: 1 }, this.screen)
-    this.floaters.follow(stance.arrived, { pane: rest.pane, z: rest.eye.z - rest.seat.z, distance: rest.seat.z })
     const { eye, facing, seat, pane } = this.outlook
     const f = windowFrustum(seat, pane, NEAR)
     const [right, up, back] = [facing.right, facing.up, facing.back].map((axis) => new THREE.Vector3(...axis)) as [THREE.Vector3, THREE.Vector3, THREE.Vector3]
@@ -557,6 +571,9 @@ export class Engine {
     this.environment?.dispose()
     this.target.dispose()
     this.behind.dispose()
+    this.small.dispose()
+    ;(this.shrink.material as THREE.Material).dispose()
+    this.shrink.dispose()
     this.bloom.dispose()
     this.final.dispose()
     this.finalMaterial.dispose()

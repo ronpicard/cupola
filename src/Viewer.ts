@@ -34,8 +34,8 @@ export type ViewerState = {
 
 type OrientationEventType = typeof DeviceOrientationEvent & { requestPermission?: () => Promise<PermissionState> }
 
-/** How long the viewer takes to float from the cabin up to the window. */
-const ARRIVE_SECONDS = 3.2
+/** How long the mouse takes to get its full say, so the view does not swing round to it. */
+const TAKE_OVER_SECONDS = 1
 
 const smooth = (t: number) => t * t * (3 - 2 * t)
 
@@ -60,9 +60,9 @@ export class Viewer {
   private settings: Settings
   /** 0 follows the pointer, 1 the head. It glides between them. */
   private follow = 0
-  private sway = 1
-  /** 0 is back in the cabin, 1 at the window. */
-  private arrival = 0
+  private sway = 0
+  /** How far the visitor has taken over from the welcome picture, 0 to 1. */
+  private begun = 0
   private wakeLock: WakeLockSentinel | null = null
   private disposed = false
 
@@ -135,20 +135,19 @@ export class Viewer {
 
   private stanceAt(now: number, dt: number, screen: Size): Stance {
     const { eye, turn } = this
-    if (this.calm.matches) this.arrival = 1
-    else if (this.state.mode !== null) this.arrival = Math.min(1, this.arrival + dt / ARRIVE_SECONDS)
-    if (this.options.eye) return { eye: this.options.eye, turn, arrived: smooth(this.arrival) }
-    const { strength } = this.settings
-    // The welcome picture stays put while the mouse goes to its buttons.
-    const looking = this.state.mode === null ? 0 : this.settings.looking * smooth(this.arrival)
+    if (this.options.eye) return { eye: this.options.eye, turn }
+    const { strength, looking } = this.settings
     const viewport = { width: this.canvas.clientWidth, height: this.canvas.clientHeight }
     const display = { width: window.screen.width, density: window.devicePixelRatio }
     const screenHeightCm = Math.max(4, viewport.height * cmPerCssPixel(viewport, this.touch, display))
 
-    // Drift a little until the visitor takes over, and again while waiting to see a face.
-    const idle = !this.calm.matches && (this.state.mode === null || (this.state.camera !== null && this.state.head === 'searching'))
-    this.sway += ((idle ? 1 : 0) - this.sway) * (1 - Math.exp(-dt / 0.9))
-    const byHand = this.pointer.eyeAt(dt, screen, strength, looking, this.sway, now)
+    // The welcome picture drifts a little, and stays put while the mouse goes to its buttons. The
+    // visitor then starts from that same place.
+    const waiting = this.state.mode === null
+    if (!waiting) this.begun = Math.min(1, this.begun + dt / TAKE_OVER_SECONDS)
+    this.sway += ((waiting && !this.calm.matches ? 1 : 0) - this.sway) * (1 - Math.exp(-dt / 0.6))
+    const say = smooth(this.begun)
+    const byHand = this.pointer.eyeAt(dt, screen, strength * say, looking * say, this.sway, now)
     const byHead = this.head.eyeAt(now, dt, { screenHeightCm, screen, strength, looking })
 
     const { status } = this.head
@@ -160,7 +159,7 @@ export class Viewer {
     eye.y = byHand.y + (byHead.y - byHand.y) * mix
     eye.z = byHand.z + (byHead.z - byHand.z) * mix
     for (const axis of ['x', 'y', 'tilt'] as const) turn[axis] = this.pointer.turn[axis] + (this.head.turn[axis] - this.pointer.turn[axis]) * mix
-    return { eye, turn, arrived: smooth(this.arrival) }
+    return { eye, turn }
   }
 
   // --- Ways to look around ---------------------------------------------------------------------

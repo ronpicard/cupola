@@ -1,6 +1,5 @@
 /**
- * Places the viewer and their screen in the station. The welcome picture looks across the whole
- * window module. From there the viewer floats up to the round window once and stays there.
+ * Places the viewer and their screen in the station, a little way back from the round window.
  *
  * The screen is a hole into one solid world. When the head turns, the screen comes round with it
  * and shows another part of that world, walls and windows and all. When the head moves, the eye moves
@@ -19,9 +18,10 @@ export type Stance = {
   eye: Vec3
   /** How far round they are looking. */
   turn: Readonly<HeadTurn>
-  /** 0 is the welcome picture, 1 is at the window. */
-  arrived: number
 }
+
+/** Sitting still in front of the middle of the screen, looking straight ahead. */
+export const RESTING: Readonly<Stance> = { eye: { x: 0, y: 0, z: NEUTRAL_DISTANCE }, turn: { x: 0, y: 0, tilt: 0 } }
 
 /** The same viewer in the station. */
 export type Outlook = {
@@ -34,23 +34,21 @@ export type Outlook = {
   pane: Size
 }
 
-/** Where the middle of the screen is with the viewer at the window, looking straight ahead. */
-const REST_Z = -0.55
+/** Where the middle of the screen is while the viewer sits still and looks straight ahead. */
+const REST_Z = -0.3
 /** How big the screen is there. Smaller puts the viewer closer to everything. */
-const REST_SCALE = 0.7
+const REST_SCALE = 0.82
 /** Keeps the viewer's head clear of the walls, and between the window and the racks behind them. */
 const WALL_ROOM = 0.14
 const TRAVEL = 1.3
 
-export function outlookFrom({ eye, turn, arrived }: Readonly<Stance>, screen: Size): Outlook {
-  // Shrinking by a steady share, rather than a steady amount, keeps the approach even.
-  const scale = Math.pow(REST_SCALE, arrived)
+export function outlookFrom({ eye, turn }: Readonly<Stance>, screen: Size): Outlook {
   const look = facing(turn)
-  const seat = { x: eye.x * scale, y: eye.y * scale, z: eye.z * scale }
+  const seat = { x: eye.x * REST_SCALE, y: eye.y * REST_SCALE, z: eye.z * REST_SCALE }
   // The head moves about the place where it rests, in the directions the screen faces.
-  const ahead = seat.z - NEUTRAL_DISTANCE * scale
+  const ahead = seat.z - NEUTRAL_DISTANCE * REST_SCALE
   const along = (i: 0 | 1 | 2) => look.right[i] * seat.x + look.up[i] * seat.y + look.back[i] * ahead
-  const z = REST_Z * arrived + NEUTRAL_DISTANCE * scale + softLimit(along(2), TRAVEL)
+  const z = REST_Z + NEUTRAL_DISTANCE * REST_SCALE + softLimit(along(2), TRAVEL)
   const wall = INNER + ((Math.min(z, OUTER_Z) - INNER_Z) * (OUTER - INNER)) / (OUTER_Z - INNER_Z)
   const out = Math.hypot(along(0), along(1))
   const fit = out > 0 ? softLimit(out, wall - WALL_ROOM) / out : 1
@@ -58,6 +56,6 @@ export function outlookFrom({ eye, turn, arrived }: Readonly<Stance>, screen: Si
     eye: { x: along(0) * fit, y: along(1) * fit, z },
     facing: look,
     seat,
-    pane: { width: screen.width * scale, height: screen.height * scale },
+    pane: { width: screen.width * REST_SCALE, height: screen.height * REST_SCALE },
   }
 }

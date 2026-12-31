@@ -4,14 +4,14 @@ import { NEUTRAL_DISTANCE, projectToScreen, screenInWorld, type Vec3 } from '../
 import type { HeadTurn } from '../parallax/eyes.ts'
 import { INNER, INNER_Z, MODULE_BACK, MODULE_HEIGHT, MODULE_LENGTH, OPENING, OPENING_Z, OUTER, OUTER_Z, PANE_Z } from './cabin.ts'
 import type { V3 } from './orbit.ts'
-import { outlookFrom } from './viewpoint.ts'
+import { RESTING, outlookFrom } from './viewpoint.ts'
 
 const desktop = screenInWorld({ width: 1600, height: 900 })
 const screens = [desktop, screenInWorld({ width: 390, height: 844 }), screenInWorld({ width: 3440, height: 1440 })]
 
 type Seat = Partial<Vec3> & { turn?: Partial<HeadTurn> }
-const look = ({ x = 0, y = 0, z = NEUTRAL_DISTANCE, turn = {} }: Seat, screen = desktop, arrived = 1) =>
-  outlookFrom({ eye: { x, y, z }, turn: { x: 0, y: 0, tilt: 0, ...turn }, arrived }, screen)
+const look = ({ x = 0, y = 0, z = NEUTRAL_DISTANCE, turn = {} }: Seat, screen = desktop) =>
+  outlookFrom({ eye: { x, y, z }, turn: { x: 0, y: 0, tilt: 0, ...turn } }, screen)
 
 /** Where a point in the world shows on the viewer's screen, in the units their head moves in. */
 function onScreen(point: Vec3, at: Seat, screen = desktop) {
@@ -26,16 +26,16 @@ const earth = { x: 300, y: -200, z: -5000 }
 const astronaut = { x: 1, y: -1, z: -14 }
 const frame = { x: OPENING, y: 0, z: OPENING_Z }
 
-test('the welcome picture looks across the cabin through a screen in the middle of it', () => {
-  const { eye, seat, pane } = look({}, desktop, 0)
-  assert.deepEqual([eye, seat, pane], [{ x: 0, y: 0, z: NEUTRAL_DISTANCE }, { x: 0, y: 0, z: NEUTRAL_DISTANCE }, desktop])
+test('at rest the viewer faces the middle of the round window through the middle of the screen', () => {
+  const { eye, seat, facing } = outlookFrom(RESTING, desktop)
+  assert.ok(Math.hypot(eye.x, eye.y, seat.x, seat.y, facing.back[0], facing.back[1], facing.up[0]) < 1e-9)
 })
 
-test('at the window the whole round frame is in view, with some of the cabin around it', () => {
+test('at rest the whole round frame is in view, with plenty of the window bay around it', () => {
   for (const screen of screens) {
     const edge = onScreen(frame, {}, screen).x
-    assert.ok(edge < (Math.min(screen.width, screen.height) / 2) * 0.97, `reaches ${edge}`)
-    assert.ok(edge > (Math.min(screen.width, screen.height) / 2) * 0.6, `reaches only ${edge}`)
+    assert.ok(edge < (Math.min(screen.width, screen.height) / 2) * 0.7, `reaches ${edge}`)
+    assert.ok(edge > (Math.min(screen.width, screen.height) / 2) * 0.5, `reaches only ${edge}`)
   }
 })
 
@@ -58,7 +58,7 @@ test('moving aside, the distance keeps pace with the head and what is near slips
       const moved = (point: Vec3) => (onScreen(point, { x: 0.2, z }, screen).x - onScreen(point, { z }, screen).x) / 0.2
       assert.ok(Math.abs(moved(earth) - 1) < 0.01, `the Earth moved ${moved(earth)}`)
       assert.ok(moved(astronaut) > 0.88 && moved(astronaut) < 1, `the astronaut moved ${moved(astronaut)}`)
-      assert.ok(moved(frame) > 0.2 && moved(frame) < 0.5, `the frame moved ${moved(frame)}`)
+      assert.ok(moved(frame) > 0.2 && moved(frame) < 0.6, `the frame moved ${moved(frame)}`)
     }
   }
 })
@@ -99,15 +99,5 @@ test('the viewer stays inside the station and never jumps, wherever they move an
         }
       }
     }
-  }
-})
-
-test('floating up to the window goes steadily forward', () => {
-  let last = look({}, desktop, 0)
-  for (let arrived = 0.01; arrived <= 1.001; arrived += 0.01) {
-    const now = look({}, desktop, Math.min(1, arrived))
-    const step = last.eye.z - now.eye.z
-    assert.ok(step > 0.005 && step < 0.035, `moved ${step} at ${arrived}`)
-    last = now
   }
 })

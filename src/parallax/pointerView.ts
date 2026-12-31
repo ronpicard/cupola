@@ -56,9 +56,9 @@ export class PointerView {
 
   eyeAt(dt: number, screen: Size, strength: number, looking: number, sway = 0, time = 0): Readonly<Vec3> {
     const reach = -LEAN_ASIDE * strength
-    const tx = this.look.x * screen.width * 0.5 * reach + Math.sin(time * 0.00031) * screen.width * 0.24 * sway
-    const ty = this.look.y * screen.height * 0.5 * reach + Math.sin(time * 0.00023 + 1) * screen.height * 0.12 * sway
-    const tz = NEUTRAL_DISTANCE * Math.pow(0.55, this.lean) * (1 - 0.06 * sway * Math.sin(time * 0.00017))
+    const tx = this.look.x * screen.width * 0.5 * reach + Math.sin(time * 0.00031) * screen.width * 0.1 * sway
+    const ty = this.look.y * screen.height * 0.5 * reach + Math.sin(time * 0.00023 + 1) * screen.height * 0.05 * sway
+    const tz = NEUTRAL_DISTANCE * Math.pow(0.55, this.lean) * (1 - 0.02 * sway * Math.sin(time * 0.00017))
     const blend = 1 - Math.exp(-dt / EASE_SECONDS)
     this.eye.x += (tx - this.eye.x) * blend
     this.eye.y += (ty - this.eye.y) * blend

@@ -1,110 +1,63 @@
-/** Smoothing for head movement: reading the camera's samples, holding still and moving the view. */
+/** Smoothing for head movement. */
 
-export type TrackOptions = {
-  /** How fast samples are believed at rest, per second. Lower is steadier. */
+/** Fastest a gap closes, per second. Higher follows more closely but lets more noise in. */
+const MOST = 60
+/** How quickly the pace itself changes, per second, so nothing starts or stops with a jolt. */
+const EASE = 8
+
+export type FollowOptions = {
+  /** How quickly small gaps close, per second. Lower is steadier while the head is still. */
   rest: number
-  /** How much faster for each unit per second of movement. */
-  gain: number
-  /** Fastest, for quick movement. Higher follows more closely but lets more noise in. */
-  most: number
-  /** Movement slower than this is taken for noise. */
-  floor: number
+  /** A gap this wide, in the value's own units, is taken half as noise and half as movement. */
+  slack: number
 }
 
-/** The raw speed is smoothed over about this long before it is believed. */
-const SPEED_SECONDS = 0.045
-/** Stay quick this long after moving. A swaying head stops for a moment each time it turns back. */
-const ALERT_SECONDS = 0.5
-
-const settle = (dt: number, seconds: number) => 1 - Math.exp(-dt / seconds)
-
 /**
- * Estimates position and speed from noisy samples. Each sample corrects a prediction made from the
- * last one, so steady movement is followed without lag. Still heads are smoothed hard.
+ * Follows a value that is measured now and then and never quite right. It closes small gaps slowly
+ * and large ones fast, and slides from one to the other. It never guesses ahead, so it cannot swing
+ * past where the head stopped and come back.
  */
-export class Track {
+export class Follow {
   value = 0
-  /** Units per second. */
-  velocity = 0
-  private started = false
-  private previous = 0
-  private rawSpeed = 0
-  private alert = 0
-  private readonly options: TrackOptions
+  private from = 0
+  private to = 0
+  /** How long the way from one measurement to the next takes, and how much of it is left, in seconds. */
+  private span = 0
+  private left = 0
+  private halfway = 0
+  private pace: number
+  private readonly options: FollowOptions
 
-  constructor(options: TrackOptions) {
+  constructor(options: FollowOptions) {
     this.options = options
+    this.pace = options.rest
   }
 
-  reset(): void {
-    this.started = false
+  /**
+   * Sets a new goal. `seconds` is when the next one is expected: moving evenly from goal to goal
+   * keeps the rhythm of the camera out of the picture.
+   */
+  aim(goal: number, seconds: number): void {
+    this.from = this.goal
+    this.to = goal
+    this.span = this.left = seconds
   }
 
-  push(raw: number, dt: number): void {
-    if (!this.started) {
-      this.started = true
-      this.value = this.previous = raw
-      this.velocity = this.rawSpeed = this.alert = 0
-      return
-    }
-    if (!(dt > 0)) return
-    const { rest, gain, most, floor } = this.options
-    this.rawSpeed += ((raw - this.previous) / dt - this.rawSpeed) * settle(dt, SPEED_SECONDS)
-    this.previous = raw
-    this.alert = Math.max(Math.abs(this.rawSpeed), this.alert * Math.exp(-dt / ALERT_SECONDS))
-
-    const memory = Math.exp(-dt * Math.min(most, rest + gain * Math.max(0, this.alert - floor)))
-    const predicted = this.value + this.velocity * dt
-    const surprise = raw - predicted
-    this.value = predicted + (1 - memory * memory) * surprise
-    this.velocity += ((1 - memory) ** 2 * surprise) / dt
-  }
-}
-
-/** How fast a `Hold` lets go once a value has clearly moved, per second. */
-const RELEASE_RATE = 45
-
-/** Stays put while a value wavers by less than about `slack`, and follows once it really moves. */
-export class Hold {
-  value = 0
-  private readonly slack: number
-
-  constructor(slack: number) {
-    this.slack = slack
+  private get goal(): number {
+    return this.left > 0 ? this.to + ((this.from - this.to) * this.left) / this.span : this.to
   }
 
-  reset(value: number): void {
-    this.value = value
-  }
-
-  push(to: number, dt: number): void {
-    const off = to - this.value
-    const moved = (off * off) / (off * off + this.slack * this.slack)
-    this.value += off * settle(dt, 1 / (RELEASE_RATE * Math.max(moved, 1e-6)))
-  }
-}
-
-/**
- * Glides to a goal that may itself be moving, easing speed as well as position, so a correction
- * never shows as a jolt. A goal at steady speed is matched exactly.
- */
-export class Glide {
-  value: number
-  private speed = 0
-
-  constructor(value: number) {
-    this.value = value
-  }
-
-  /** `rate` is how quickly the gap closes, per second. */
-  step(goal: number, goalSpeed: number, rate: number, dt: number): number {
-    // The exact answer for a critically damped spring, so any frame rate gives the same motion.
-    const gap = this.value - (goal - goalSpeed * dt)
-    const drift = this.speed - goalSpeed
-    const push = drift + rate * gap
-    const fade = Math.exp(-rate * dt)
-    this.value = goal + (gap + push * dt) * fade
-    this.speed = goalSpeed + (drift - rate * push * dt) * fade
+  /** `pace` fixes how quickly the gap closes, per second, instead of going by its width. */
+  step(dt: number, pace?: number): number {
+    this.left = Math.max(0, this.left - dt)
+    const { goal } = this
+    const { rest, slack } = this.options
+    const gap = (goal - this.value) / slack
+    this.pace += ((pace ?? rest + ((MOST - rest) * gap * gap) / (gap * gap + 1)) - this.pace) * (1 - Math.exp(-dt * EASE))
+    // Two steps in a row, so the speed changes smoothly as well as the position.
+    const share = 1 - Math.exp(-dt * this.pace)
+    this.halfway += (goal - this.halfway) * share
+    this.value += (this.halfway - this.value) * share
     return this.value
   }
 }

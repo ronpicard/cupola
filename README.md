@@ -2,7 +2,7 @@
 
 Cupola turns your screen into a way into a space station. Turn on your camera and the page follows your head: turn, nod or tilt it and you look around the station, move aside and you see round things, lean in and you get closer. There is something in every direction, from the solar wings and docked ships outside the windows to the racks, the laptop, the lettuce and the guitar inside. A few things have drifted loose and float by the glass. Try the [live page](https://ronpicard.github.io/cupola/) on a computer or a phone.
 
-![The Earth and a waving astronaut through the round window of a space station, with a camera, a drill and candy floating by the side windows](docs/cupola.jpg)
+![The Earth and a waving astronaut through the round window of a space station, with a rubber duck, a camera, a drill and candy floating by the side windows](docs/cupola.jpg)
 
 ## What you can do
 
@@ -29,13 +29,14 @@ If the view will not follow you on an Apple camera, turn off Center Stage. It ke
 ## How it works
 
 - [MediaPipe Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker) finds your eyes in each camera frame, in a worker so it never holds up the drawing. It fits a model of a head to your whole face, which also gives the way you are facing.
-- The result is steadied while you are still, and a short prediction makes up for the camera's delay. Each new measurement bends the motion instead of interrupting it, so the view stays smooth between camera frames.
+- From your eyes and the way you face, the page works out where your neck is. A turning head swings the eyes aside, which would otherwise count as a move as well as a turn.
+- The result is steadied while you are still. When you move, the view glides from each measurement to the next, and moving and turning keep in step. It never guesses ahead, so it does not swing past you and come back. It follows about an eighth of a second behind.
 - The 3D camera sits where your eye is, and its view is skewed so that its edges always meet the edges of your screen. That makes the screen a hole into the station rather than a picture of it.
-- The station is one solid world. The cabin, the windows, the floating things and everything outside keep their places, and only you move. The page opens on the whole window bay, and once you start you float up to the round window and stay there.
+- The station is one solid world. The cabin, the windows, the floating things and everything outside keep their places, and only you move. You start a little way back from the round window, with most of the window bay in view, and only your own movement takes you from there.
 - Moving is in proportion to you. Ten centimetres of head moves the Earth ten centimetres across the screen, so it keeps pace with you the way the Moon does from a car, while nearer things slip past it. You see about 70 degrees of the station on a laptop, and leaning in by a third takes that to about 90.
 - Turning your head turns the screen with it, as if you were holding it up and looking around through it. You have to keep the real screen in sight, so the view gains on your head as it turns, up to twice its speed, and a turn of 30 degrees looks about 40 degrees round. The first few degrees are ignored, so glancing about the screen moves nothing.
 - A shader draws the Earth: sunlight scattering through the air, cloud shadows, glare off the sea, city lights, airglow and aurora. The sky holds 9,096 stars in their real places.
-- The rendering cost steps down by itself when frames stay slow.
+- The rendering cost steps down by itself when frames come slowly or unevenly.
 
 ## Project layout
 

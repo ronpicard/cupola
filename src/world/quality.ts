@@ -30,14 +30,23 @@ export function pinnedQuality(value: string | null): number | null {
 const SLOW_FRAME = 1 / 42
 const PATIENCE = 75
 const SETTLE = 50
+/** Frames are checked for evenness this many at a time, and have to fail this many checks in a row. */
+const CHECK = 120
+const CHECKS_FAILED = 2
+/** More than this share of frames missing their turn on the screen shows as a shiver in anything moving. */
+const MOST_LATE = 0.15
+/** Evenness is worth sharpness, but not the glow. */
+const EVEN_ENOUGH = QUALITY.length - 2
 
 /** Watches frame times and says when to step down. */
 export class FrameWatch {
   private slow = 0
   private settling = SETTLE
+  private recent: number[] = []
+  private uneven = 0
 
-  /** Returns true when frames have been slow for long enough to act on. */
-  frame(seconds: number): boolean {
+  /** Returns true when frames have been slow or uneven for long enough to act on. `level` is the current step. */
+  frame(seconds: number, level: number): boolean {
     // Ignore stalls such as a hidden tab or a map upload.
     if (seconds > 0.25) return false
     if (this.settling > 0) {
@@ -45,9 +54,21 @@ export class FrameWatch {
       return false
     }
     this.slow = seconds > SLOW_FRAME ? this.slow + 1 : Math.max(0, this.slow - 2)
-    if (this.slow < PATIENCE) return false
-    this.slow = 0
+    this.recent.push(seconds)
+    if (this.recent.length >= CHECK) {
+      this.uneven = lateShare(this.recent) > MOST_LATE ? this.uneven + 1 : 0
+      this.recent = []
+    }
+    if (this.slow < PATIENCE && (this.uneven < CHECKS_FAILED || level >= EVEN_ENOUGH)) return false
+    this.slow = this.uneven = 0
+    this.recent = []
     this.settling = SETTLE
     return true
   }
+}
+
+/** The share of frames that took clearly longer than this screen's own rhythm, whatever its rate. */
+function lateShare(frames: number[]): number {
+  const beat = [...frames].sort((a, b) => a - b)[Math.floor(frames.length * 0.1)]!
+  return frames.filter((seconds) => seconds > beat * 1.5).length / frames.length
 }
