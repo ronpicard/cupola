@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { CameraProblem } from '../tracking/camera.ts'
+import { Icon } from './icons.tsx'
 
 const PROBLEMS: Record<CameraProblem, { title: string; fix: string }> = {
   denied: { title: 'The camera is blocked', fix: 'Allow it for this site in your browser’s address bar or settings, then try again.' },
@@ -33,22 +34,35 @@ export function Welcome({ problem, touch, onCamera, onPointer }: Props) {
         {trouble ? trouble.title : 'Cupola'}
       </h1>
       <div className="card-body">
-        <p>{trouble ? trouble.fix : 'A window on a space station. Your camera follows your head, so the view shifts as you move, like looking through real glass.'}</p>
-        <div className="choices">
-          {problem === 'embedded' ? (
-            <a className="button primary" href={window.location.href} target="_blank" rel="noopener">
-              Open in a new tab
-            </a>
-          ) : (
-            <button className="button primary" onClick={onCamera}>
-              {trouble ? 'Try again' : 'Turn on camera'}
-            </button>
-          )}
-          <button className="button" onClick={onPointer}>
-            {touch ? 'Tilt instead' : 'Use the mouse'}
+        {trouble ? (
+          <p>{trouble.fix}</p>
+        ) : (
+          <>
+            <p>Your screen is a window on a space station, and the view moves as you do.</p>
+            <ul className="how">
+              <li>
+                <Icon name="head" />
+                <span>Move your head to look around, and lean in to get closer.</span>
+              </li>
+              <li>
+                <Icon name="camera" />
+                <span>You need a camera, so the page can follow your head. The video stays on this device.</span>
+              </li>
+            </ul>
+          </>
+        )}
+        {problem === 'embedded' ? (
+          <a className="button" href={window.location.href} target="_blank" rel="noopener">
+            Open in a new tab
+          </a>
+        ) : (
+          <button className="button" onClick={onCamera}>
+            {trouble ? 'Try again' : 'Turn on camera'}
           </button>
-        </div>
-        {!trouble && <p className="small">The video stays on this device. It is only used to find your eyes, and it is never recorded or sent.</p>}
+        )}
+        <button className="instead" onClick={onPointer}>
+          {touch ? 'No camera? Tilt to look around' : 'No camera? Use the mouse'}
+        </button>
       </div>
     </section>
   )

@@ -2,6 +2,12 @@
 
 All notable changes to Cupola are documented in this file, following the [Keep a Changelog](https://keepachangelog.com/) format.
 
+## [Unreleased]
+
+### Changed
+
+- The welcome card is simpler: what the page is, how to use it, and why it needs your camera.
+
 ## [1.0.0] - 2026-12-31
 
 ### Added
