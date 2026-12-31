@@ -1,0 +1,524 @@
+:root {
+  --paper: #f3efe5;
+  --ink: #1b1d22;
+  --navy: #17335f;
+  --navy-deep: #0f2547;
+  --rule: #cfc7b5;
+  --glass: rgb(10 12 16 / 0.72);
+  --chalk: #eef1f5;
+  --lamp: #ffc46b;
+  --edge: max(16px, env(safe-area-inset-bottom));
+  font-family: 'B612', 'Segoe UI', system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--chalk);
+  background: #000;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+main {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #000;
+}
+
+main.quiet {
+  cursor: none;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button,
+label,
+input[type='checkbox'] {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 3px solid var(--lamp);
+  outline-offset: 2px;
+}
+
+.view {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.view.open {
+  opacity: 1;
+  transition: opacity 1.6s ease-out;
+}
+
+/* --- Cue cards: the same paper cards the crew sticks up around the window --------------------- */
+
+.card {
+  background: var(--paper);
+  color: var(--ink);
+  color-scheme: light;
+  border: 0;
+  border-radius: 5px;
+  box-shadow: 0 2px 4px rgb(0 0 0 / 0.4), 0 18px 48px rgb(0 0 0 / 0.55);
+}
+
+.card :focus-visible {
+  outline-color: #b3560b;
+}
+
+.card h1,
+.card h2 {
+  margin: 0;
+  padding: 11px 20px;
+  background: var(--navy);
+  color: #fff;
+  border-radius: 5px 5px 0 0;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.card h1 {
+  font-size: 1.6rem;
+}
+
+.card h1:focus {
+  outline: none;
+}
+
+.card h2 {
+  font-size: 1.15rem;
+}
+
+.card-body {
+  padding: 16px 20px 18px;
+}
+
+.card p {
+  margin: 0;
+}
+
+.card .small {
+  margin-top: 14px;
+  font-size: 0.82rem;
+  color: #555049;
+}
+
+.card a:not(.button) {
+  color: var(--navy);
+}
+
+.welcome {
+  position: absolute;
+  left: clamp(16px, 4vw, 56px);
+  bottom: clamp(16px, 6vh, 56px);
+  width: min(25rem, calc(100vw - 32px));
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.button {
+  flex: 1 1 auto;
+  min-height: 46px;
+  padding: 10px 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--navy);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--navy);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.button:hover {
+  background: rgb(23 51 95 / 0.09);
+}
+
+.button.primary {
+  background: var(--navy);
+  color: #fff;
+  font-weight: 700;
+}
+
+.button.primary:hover {
+  background: var(--navy-deep);
+}
+
+/* --- Help ------------------------------------------------------------------------------------- */
+
+.help {
+  width: min(33rem, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  overflow: auto;
+}
+
+.help::backdrop {
+  background: rgb(0 0 0 / 0.5);
+}
+
+.help header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--navy);
+}
+
+.card-close {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border: 0;
+  background: none;
+  color: #fff;
+}
+
+.card-close:focus-visible {
+  outline-color: var(--lamp);
+  outline-offset: -5px;
+}
+
+.help ul {
+  margin: 0;
+  padding-left: 1.1em;
+}
+
+.help li + li {
+  margin-top: 8px;
+}
+
+.keys {
+  display: grid;
+  gap: 6px;
+  margin: 16px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--rule);
+}
+
+.keys div {
+  display: grid;
+  grid-template-columns: 5rem 1fr;
+}
+
+.keys dt {
+  font-weight: 700;
+}
+
+.keys dd {
+  margin: 0;
+}
+
+/* --- Status line ------------------------------------------------------------------------------ */
+
+.status {
+  position: absolute;
+  top: max(18px, env(safe-area-inset-top));
+  left: 50%;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  margin: 0;
+  padding: 9px 16px;
+  transform: translateX(-50%);
+  background: var(--glass);
+  border-radius: 4px;
+  text-align: center;
+  text-wrap: balance;
+  pointer-events: none;
+  transition: opacity 0.35s;
+}
+
+.status.away {
+  opacity: 0;
+}
+
+/* --- Controls --------------------------------------------------------------------------------- */
+
+.controls {
+  position: absolute;
+  left: 50%;
+  bottom: var(--edge);
+  width: min(56rem, calc(100vw - 32px));
+  transform: translateX(-50%);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(13rem, 1.1fr) auto;
+  align-items: center;
+  gap: 4px 22px;
+  padding: 6px 8px 6px 18px;
+  background: var(--glass);
+  border-radius: 6px;
+  transition: opacity 0.4s;
+}
+
+.controls.hushed {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.controls.hushed:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.place {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.3;
+}
+
+.place span {
+  color: #aab4c2;
+}
+
+.daylight {
+  display: grid;
+  grid-template-columns: 4.4rem 1fr;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.92rem;
+}
+
+.tools {
+  display: flex;
+}
+
+.tool {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+}
+
+.tool:hover,
+.tool[aria-expanded='true'] {
+  background: rgb(255 255 255 / 0.13);
+}
+
+.tool[aria-pressed='true'] {
+  color: var(--lamp);
+}
+
+.icon {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 32px;
+  margin: 0;
+  background: none;
+  cursor: pointer;
+}
+
+input[type='range']::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--track, #6b7686);
+}
+
+input[type='range']::-moz-range-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--track, #6b7686);
+}
+
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -6px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 3px rgb(10 12 16 / 0.85);
+}
+
+input[type='range']::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 3px rgb(10 12 16 / 0.85);
+}
+
+/* The track shows the light outside at each point of the orbit. */
+.daylight input {
+  --track: linear-gradient(90deg, #f29a4a 0%, #8fc4f2 7%, #3f8ddb 20%, #3f8ddb 38%, #e8b27a 47%, #b4503a 53%, #232a52 62%, #161b38 84%, #46406e 91%, #f29a4a 98%);
+}
+
+.panel {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  width: min(19rem, 100%);
+  padding: 12px 18px 16px;
+  background: rgb(10 12 16 / 0.9);
+  border-radius: 6px;
+}
+
+.field {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 14px;
+  min-height: 44px;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+}
+
+.check input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--lamp);
+}
+
+.switch {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 8px;
+  border: 1.5px solid #8390a3;
+  border-radius: 4px;
+  background: none;
+}
+
+.switch:hover {
+  background: rgb(255 255 255 / 0.1);
+}
+
+/* --- Camera picture --------------------------------------------------------------------------- */
+
+.camera-picture {
+  position: absolute;
+  top: max(18px, env(safe-area-inset-top));
+  right: 18px;
+  width: clamp(96px, 14vw, 190px);
+  overflow: hidden;
+  border-radius: 5px;
+  box-shadow: 0 0 0 2px rgb(238 241 245 / 0.55);
+}
+
+/* Hidden, but still playing: a video taken out of the page stops in some browsers. */
+.camera-picture.away {
+  width: 2px;
+  opacity: 0.01;
+  box-shadow: none;
+  pointer-events: none;
+}
+
+.camera-picture video {
+  display: block;
+  width: 100%;
+  transform: scaleX(-1);
+}
+
+.camera-picture span {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  border-radius: 50%;
+  background: var(--lamp);
+}
+
+@media (max-width: 760px) {
+  .controls {
+    grid-template-columns: 1fr;
+    gap: 0;
+    padding: 10px 12px 6px;
+  }
+
+  .tools {
+    justify-content: space-between;
+  }
+
+  .tool {
+    width: 48px;
+  }
+
+  .welcome {
+    left: 16px;
+    bottom: var(--edge);
+  }
+}
+
+/* A phone on its side has width to spare but no height. */
+@media (max-height: 430px) {
+  .welcome {
+    width: min(33rem, calc(100vw - 32px));
+  }
+
+  .card h1 {
+    padding-block: 7px;
+    font-size: 1.25rem;
+  }
+
+  .card-body {
+    padding-block: 10px 12px;
+  }
+
+  .choices {
+    margin-top: 10px;
+  }
+
+  .card .small {
+    margin-top: 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+  }
+}
